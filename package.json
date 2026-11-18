@@ -42,11 +42,15 @@
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc --watch -p ./",
+    "test": "npm run compile && vscode-test",
     "package": "vsce package --allow-missing-repository --out dwi-nov.vsix"
   },
   "devDependencies": {
+    "@types/mocha": "^10.0.10",
     "@types/node": "22.x",
     "@types/vscode": "1.109.0",
+    "@vscode/test-cli": "^0.0.12",
+    "@vscode/test-electron": "^2.5.2",
     "@vscode/vsce": "^4.1.1",
     "typescript": "^5.8.3"
   }
