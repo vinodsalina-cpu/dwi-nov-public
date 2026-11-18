@@ -35,25 +35,12 @@ class DwiNovViewProvider implements vscode.WebviewViewProvider {
 			padding: 24px;
 		}
 		main { width: min(100%, 280px); text-align: center; }
-		.mark {
-			width: 42px;
-			height: 42px;
-			margin: 0 auto 18px;
-			display: grid;
-			place-items: center;
-			border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder));
-			border-radius: 12px;
-			color: var(--vscode-textLink-foreground);
-			font-size: 19px;
-			font-weight: 600;
-		}
 		h1 { margin: 0; font-size: 16px; font-weight: 600; }
 		p { margin: 8px 0 0; color: var(--vscode-descriptionForeground); line-height: 1.5; }
 	</style>
 </head>
 <body>
 	<main aria-label="Dwi Nov">
-		<div class="mark" aria-hidden="true">N</div>
 		<h1>Dwi Nov</h1>
 		<p>A new space for your work.</p>
 	</main>
