@@ -1,0 +1,52 @@
+{
+  "name": "dwi-nov",
+  "displayName": "Dwi Nov",
+  "description": "A lightweight workspace view for VS Code.",
+  "version": "0.1.0",
+  "publisher": "dwi-nov",
+  "engines": {
+    "vscode": "^1.109.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "dwiNov",
+          "title": "Dwi Nov",
+          "icon": "media/dwi-nov.svg"
+        }
+      ]
+    },
+    "views": {
+      "dwiNov": [
+        {
+          "id": "dwiNov.home",
+          "name": "Dwi Nov",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "dwiNov.open",
+        "title": "Dwi Nov: Open"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc --watch -p ./",
+    "package": "vsce package --allow-missing-repository --out dwi-nov.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "22.x",
+    "@types/vscode": "1.109.0",
+    "@vscode/vsce": "^3.6.0",
+    "typescript": "^5.8.3"
+  }
+}
