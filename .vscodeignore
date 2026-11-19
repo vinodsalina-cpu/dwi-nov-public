@@ -8,5 +8,4 @@ out/test/**
 .vscode-test/**
 .vscode-test.mjs
 tsconfig.json
-node_modules/**
 *.vsix

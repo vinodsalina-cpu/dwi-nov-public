@@ -13,16 +13,7 @@
 			"script": "watch",
 			"isBackground": true,
 			"group": "build",
-			"problemMatcher": {
-				"owner": "typescript",
-				"fileLocation": "relative",
-				"pattern": "$tsc",
-				"background": {
-					"activeOnStart": true,
-					"beginsPattern": ".*Starting compilation.*",
-					"endsPattern": ".*Found 0 errors.*"
-				}
-			},
+			"problemMatcher": "$tsc-watch",
 			"label": "npm: watch"
 		}
 	]

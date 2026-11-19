@@ -3,12 +3,17 @@
 		"module": "Node16",
 		"target": "ES2022",
 		"outDir": "out",
-		"lib": ["ES2022"],
+		"lib": [
+			"ES2022"
+		],
 		"sourceMap": true,
 		"rootDir": "src",
 		"strict": true,
 		"noImplicitReturns": true,
-		"noFallthroughCasesInSwitch": true
+		"noFallthroughCasesInSwitch": true,
+		"resolveJsonModule": true
 	},
-	"include": ["src"]
+	"include": [
+		"src"
+	]
 }
