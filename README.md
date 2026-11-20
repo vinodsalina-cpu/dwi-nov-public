@@ -24,31 +24,17 @@ Run `npm test` to execute the integration suite in VS Code 1.109.0. The suite ac
 
 ## Review a request
 
-1. Open the **Dwi Nov** sidebar, enter a request and select **Review**. You can also press **⌘ Enter** on macOS or **Ctrl+Enter** on Windows and Linux.
-2. The first flagged word is selected. Choose a highlighted word or use the arrows to move between flags. Edit its replacement and select **Replace**, or choose **Keep once** or **Keep all matches**. Open **Kept words** to undo an approval.
-3. Select **Check with Harper**. Choose a suggestion to apply it to the draft. The extension rechecks the edited draft with Markov.
-4. Select **Rewrite with local Qwen**. Review the source draft and proposed wording. Edit the proposal if needed, then select **Confirm wording** or **Keep original draft**.
+1. Write at least five words and 15 characters in step **1**. Harper and Markov check the input after a short pause. Select **Next** to see suggested edits in the same editor.
+2. Step **2** shows each original word struck through beside its replacement. Hover over a suggestion or an unresolved word to review it. When all unresolved words are handled, select **Rewrite**.
+3. Step **3** shows the model’s wording in the editor. You can edit it there. Click any reached number to revisit that step, including the original input or the marked-up suggestions.
+4. To start a different version, edit step **1** and select **Next**. **Archive and continue** keeps the earlier draft and all its completed steps in History. **Keep editing** leaves the current draft active.
 
-Qwen uses the installed Ollama model `qwen3.5:0.8b` via `http://127.0.0.1:11434` on the extension host. Start Ollama locally before requesting a rewrite. If the model is missing, install it with `ollama pull qwen3.5:0.8b`. The confirmed wording is held in the sidebar session. Editing the source invalidates its proposal and confirmation.
+Rewrite uses the local Ollama model `qwen3.5:0.8b` at `http://127.0.0.1:11434` on the extension host. Start Ollama before requesting a rewrite. If the model is missing, install it with `ollama pull qwen3.5:0.8b`.
 
-The extension host holds the sidebar draft and approvals in memory. Term approvals match exact ASCII words, including case. Occurrence approvals follow unambiguous edits outside the approved word.
+The extension host holds the sidebar draft and approvals in memory. Term approvals are case-sensitive and scoped to the current request. Occurrence approvals follow unambiguous edits outside the approved word.
 
 The detector uses the gibb 1.0.3 model and scorer with a word threshold of `0.018782003473122023`, at least two suspicious words of at least four ASCII letters, 2–4-word windows and a window-score multiplier of `0.35`. Callers can override these defaults through `MarkovOptions`. The detector returns scored windows. The sidebar shows each distinct suspicious occurrence from those windows. The baseline evidence is in `/Users/vi/Documents/DWI/Experiments/markov-eligibility-review-2026-11-18/REPORT.txt`. Single-word settings were evaluated there and remain outside the default. The model license is in `vendor/gibb-LICENSE`.
 
 ### Review validation
 
-Run `npm run test:review` for the headless batch. It follows the workflow's guarded transitions under [ISTQB CTFL §4.2.4](https://istqb.org/wp-content/uploads/2024/11/ISTQB_CTFL_Syllabus_v4.0.1.pdf#page=41).
-
-| State | Event | Next state |
-| --- | --- | --- |
-| Editor | Edit | Editor |
-| Editor, review, ready | Submit | Check |
-| Review | Correct text, keep occurrence or term, or revoke | Check |
-| Ready | Revoke | Check |
-| Check | Blank input | Editor |
-| Check | Unresolved flags | Review |
-| Check | Nonempty text with every flag resolved | Ready |
-| Ready | Edit | Editor |
-| Ready | Advance | Ready, returning the exact reviewed text |
-
-The batch also asserts that advance is blocked with unresolved flags and after edits to cleared text. Synthetic detector checks cover offsets, score cutoffs and configuration. Corpus accuracy is tracked by the baseline experiment.
+Run `npm run test:review` for the headless batch. It exercises whole-text review, the worker phase matrix, the actual sidebar script, the extension's worker API, concurrent edits, history, cancellations and retries. The batch uses real Harper and a controlled Qwen transport. The review records the findings, acceptance decisions, full transition table and validation scope. [Combined workflow review](REVIEW-WORKFLOW.md)

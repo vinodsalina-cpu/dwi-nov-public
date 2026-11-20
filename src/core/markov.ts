@@ -7,15 +7,22 @@ export type MarkovFinding = TextSpan & Readonly<{
 	suspiciousWords: readonly MarkovWord[];
 }>;
 
-export const markovBaseline = Object.freeze({
+type MarkovConfig = Readonly<{
+	wordThreshold: number;
+	minSuspiciousWords: number;
+	minWordLength: number;
+	windowSizes: readonly number[];
+	windowMultiplier: number;
+}>;
+export type MarkovOptions = Partial<MarkovConfig>;
+
+export const markovBaseline: MarkovConfig = Object.freeze({
 	wordThreshold: 0.018782003473122023,
 	minSuspiciousWords: 2,
 	minWordLength: 4,
-	windowSizes: Object.freeze([2, 3, 4] as number[]),
+	windowSizes: Object.freeze([2, 3, 4]),
 	windowMultiplier: 0.35,
 });
-
-export type MarkovOptions = Partial<typeof markovBaseline>;
 
 // Adapted from dwi-v2/src/core/noise.ts and gibb 1.0.3 (MIT, vendor/gibb-LICENSE).
 export function score(text: string): number {

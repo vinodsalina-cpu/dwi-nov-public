@@ -19,6 +19,15 @@ Treat Markov as a conservative review aid for clusters of suspicious, unmasked A
 | **Protected text and scripts** | All seven protected meaningful probes stayed quiet. Markov hit 1/3 corruption probes alongside protected text. In one miss the masker removed a prose line containing `const` before scoring. A Polish probe drew a warning, and Hindi and Japanese probes stayed quiet. ASCII tokenization limits what those results say about multilingual coverage. |
 | **Meaning and localization** | The shipped detector warned on 2/8 jargon and identifier probes. Word-salad probes drew zero hits across the sweep. In the saved holdout, current Markov highlights overlapped 65/94 targets and exactly matched 25/94. A highlight identifies a span to inspect and can cover only part of the corruption. |
 
+A concrete boundary is this short, punctuation-heavy input, shown with its quotes and line break as reported:
+
+```text
+"; wr;\\\
+r"
+```
+
+Markov extracts only `wr` and `r`. Both are shorter than the four-letter minimum, and the newline prevents a window from spanning them. The punctuation and backslashes do not count as words. The shipped detector therefore returns no flag.
+
 Defer broader coverage to a future pass. If the workflow needs stronger guarantees, use representative real corruption examples and assess both missed corruption and unnecessary review interruptions. This batch establishes false-alarm behavior on the reviewed real prompts. It contains no confirmed real corruption for a recall estimate.
 
 ## Review findings

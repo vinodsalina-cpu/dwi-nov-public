@@ -1,0 +1,121 @@
+import type { HarperReview } from './harper-review';
+import type { TextChange } from './request-review';
+import { markovBaseline, score, type TextSpan } from './markov';
+
+export type Choice = TextSpan & { replacement: string; custom: boolean };
+export type TextIssue = TextSpan & { candidates: string[]; replacement?: string };
+const wordSegments = new Intl.Segmenter(undefined, { granularity: 'word' });
+const characters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const minimumWords = 5;
+const minimumCharacters = 15;
+
+export function meetsDraftMinimums(text: string): boolean {
+	const draft = text.trim();
+	if (draft.length < minimumCharacters) return false;
+	let words = 0;
+	for (const part of wordSegments.segment(draft)) {
+		if (part.isWordLike && /\p{L}/u.test(part.segment) && ++words === minimumWords) break;
+	}
+	if (words < minimumWords) return false;
+	let length = 0;
+	for (const _ of characters.segment(draft)) {
+		if (++length === minimumCharacters) return true;
+	}
+	return false;
+}
+
+/** Screen obvious filler while allowing ordinary typos, names and uncertain wording through. */
+export function hasPlausibleWording(text: string, flags: readonly TextSpan[], findings: HarperReview['findings']): boolean {
+	const flaggedEnds = new Map(flags.map(word => [word.start, word.end]));
+	const spelling = new Set(findings.filter(f => f.kind === 'Spelling').map(f => f.start));
+	const distinct = new Set<string>();
+	const plausible = new Set<string>();
+	let total = 0;
+	let noisy = 0;
+	for (const { segment, index, isWordLike } of wordSegments.segment(text)) {
+		if (!isWordLike || !/\p{L}/u.test(segment)) continue;
+		const word = segment.toLowerCase();
+		distinct.add(word);
+		total++;
+		const repeated = word.length >= 3 && /^([a-z0-9]{1,3})\1+$/.test(word);
+		const flagged = flaggedEnds.get(index) === index + segment.length;
+		const unlikelySpelling = spelling.has(index) && /^[a-z]+$/.test(word) && score(word) <= markovBaseline.wordThreshold;
+		if (repeated || flagged || unlikelySpelling) {
+			noisy++;
+		} else {
+			plausible.add(word);
+			if (plausible.size >= 2) return true;
+		}
+	}
+	return distinct.size > 1 && noisy < total * 0.8;
+}
+
+function overlaps(a: TextSpan, b: TextSpan) {
+	return a.start === b.start || (a.start < b.end && b.start < a.end);
+}
+
+/** Give each Markov word its own decision, even if a grammar finding spans several words. */
+export function textIssues(text: string, flags: readonly TextSpan[], findings: HarperReview['findings'], choices: readonly Choice[]) {
+	const issues: TextIssue[] = flags.map(({ start, end }) => ({ start, end, candidates: [] }));
+	// Prefer independent local corrections when a wider grammar suggestion overlaps them.
+	for (const finding of [...findings].sort((a, b) => (a.end - a.start) - (b.end - b.start))) {
+		if (!finding.suggestions.length) continue;
+		const covered = issues.filter(issue => overlaps(issue, finding));
+		const targets = covered.length ? covered : [{ start: finding.start, end: finding.end, candidates: [] } as TextIssue];
+		for (const target of targets) {
+			const original = text.slice(target.start, target.end);
+			for (const edit of finding.suggestions) {
+				let replacement: string;
+				if (edit.start >= target.start && edit.end <= target.end) {
+					replacement = text.slice(target.start, edit.start) + edit.replacement + text.slice(edit.end, target.end);
+				} else if (edit.start <= target.start && edit.end >= target.end) {
+					const prefix = text.slice(edit.start, target.start), suffix = text.slice(target.end, edit.end);
+					if (!edit.replacement.startsWith(prefix) || !edit.replacement.endsWith(suffix) ||
+						edit.replacement.length < prefix.length + suffix.length) continue;
+					replacement = edit.replacement.slice(prefix.length, edit.replacement.length - suffix.length);
+				} else continue;
+				if (replacement !== original && !target.candidates.includes(replacement)) target.candidates.push(replacement);
+			}
+			if (!covered.length && target.candidates.length) issues.push(target);
+		}
+	}
+	// Retain a reported anomaly even when the linter has no automatic edit for it.
+	for (const finding of findings) {
+		if (!issues.some(issue => overlaps(issue, finding))) {
+			issues.push({ start: finding.start, end: finding.end, candidates: [] });
+		}
+	}
+	for (const issue of issues) {
+		const chosen = choices.find(choice => choice.start === issue.start && choice.end === issue.end);
+		issue.replacement = chosen && (chosen.custom || issue.candidates.includes(chosen.replacement)) ?
+			chosen.replacement : issue.candidates[0];
+	}
+	return issues.sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
+
+export function projectText(raw: string, issues: readonly (TextSpan & { replacement?: string })[]) {
+	const changes: TextChange[] = [];
+	const parts: string[] = [];
+	let end = 0;
+	for (const issue of issues) {
+		if (issue.replacement === undefined) continue;
+		parts.push(raw.slice(end, issue.start), issue.replacement);
+		changes.push({ rangeOffset: issue.start, rangeLength: issue.end - issue.start, text: issue.replacement });
+		end = issue.end;
+	}
+	parts.push(raw.slice(end));
+	return { text: parts.join(''), changes };
+}
+
+// A returned span still consists entirely of untouched source characters.
+export function originalSpan(span: TextSpan, changes: readonly TextChange[]): TextSpan | undefined {
+	let shift = 0;
+	for (const change of changes) {
+		const start = change.rangeOffset + shift, end = start + change.text.length;
+		if (span.end <= start) break;
+		if (span.start < end) return;
+		shift += change.text.length - change.rangeLength;
+	}
+	return { start: span.start - shift, end: span.end - shift };
+}

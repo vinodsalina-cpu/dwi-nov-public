@@ -14,15 +14,20 @@ export type HarperReview = HarperHandoff & Readonly<{ findings: readonly HarperF
 // Preserve the technical literals protected by the earlier local Harper prototype.
 const technicalLiteral = /```[\s\S]*?```|`[^`]*`|https?:\/\/\S+|\b[A-Z][A-Z0-9]{1,}\b|\b\d+(?:\.\d+)?\s*(?:px|ms|mm|cm|km|kg|MB|GB)\b|\b[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)+\b|--[\w-]+|\b\w+_\w+\b|\b[a-z]+[A-Z]\w*\b|\b\w+<[^>\n]+>/g;
 
-export async function createHarperReviewer() {
+export async function createHarperReviewer(signal?: AbortSignal) {
+	signal?.throwIfAborted();
 	const [{ LocalLinter, Dialect, SuggestionKind }, { slimBinary }] = await Promise.all([
 		import('harper.js'),
 		import('harper.js/slimBinary'),
 	]);
+	// Await binary setup here so a missing WASM resource is a recoverable operation failure.
+	await slimBinary.setup();
+	signal?.throwIfAborted();
 	const linter = new LocalLinter({ binary: slimBinary, dialect: Dialect.British });
 
 	return {
-		async check(handoff: HarperHandoff): Promise<HarperReview> {
+		async check(handoff: HarperHandoff, cancellation?: AbortSignal): Promise<HarperReview> {
+			cancellation?.throwIfAborted();
 			const { text, revision } = handoff;
 			const protectedRanges = Array.from(text.matchAll(technicalLiteral), match => ({
 				start: match.index,
@@ -31,6 +36,7 @@ export async function createHarperReviewer() {
 			const lints = await linter.lint(text, { language: 'markdown' });
 			const findings: HarperFinding[] = [];
 			try {
+				cancellation?.throwIfAborted();
 				for (const lint of lints) {
 					const span = lint.span();
 					const { start, end } = span;
