@@ -88,7 +88,7 @@ export function textIssues(text: string, flags: readonly TextSpan[], findings: H
 	for (const issue of issues) {
 		const chosen = choices.find(choice => choice.start === issue.start && choice.end === issue.end);
 		issue.replacement = chosen && (chosen.custom || issue.candidates.includes(chosen.replacement)) ?
-			chosen.replacement : issue.candidates[0];
+			chosen.replacement : flags.some(flag => flag.start === issue.start && flag.end === issue.end) ? undefined : issue.candidates[0];
 	}
 	return issues.sort((a, b) => a.start - b.start || a.end - b.end);
 }

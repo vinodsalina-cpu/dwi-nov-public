@@ -257,19 +257,32 @@ export class ReviewWorkflow {
 		// A changed neighbour can put an untouched word inside a new Markov window.
 		// Each pass can only add previously unseen raw words.
 		const known = new Set(flags.map(flag => flag.start));
+		const suppressed = new Set<number>();
 		while (true) {
 			const issues = textIssues(draft.text, flags, remaining, draft.choices);
+			for (const issue of issues) {
+				if (suppressed.has(issue.start)) issue.replacement = undefined;
+			}
 			const output = projectText(draft.text, issues);
 			if (!output.changes.length) return issues;
-			const count = flags.length;
+			const count = flags.length + suppressed.size;
 			for (const flag of draft.projectedFlags(output.text, output.changes, run => this.capture?.(this.stepIds[1], 2, draft.revision, 'Projection', run))) {
 				const original = originalSpan(flag, output.changes);
 				if (original && !known.has(original.start)) {
 					flags.push({ ...flag, ...original });
 					known.add(original.start);
 				}
+				if (!original) {
+					let shift = 0;
+					for (const change of output.changes) {
+						const start = change.rangeOffset + shift;
+						const end = start + change.text.length;
+						if (flag.start < end && flag.end > start) suppressed.add(change.rangeOffset);
+						shift += change.text.length - change.rangeLength;
+					}
+				}
 			}
-			if (flags.length === count) return issues;
+			if (flags.length + suppressed.size === count) return issues;
 		}
 	}
 
@@ -501,7 +514,11 @@ export class ReviewWorkflow {
 				if (!issue || (!message.custom && !issue.candidates.includes(message.replacement)) ||
 					message.replacement === draft.text.slice(issue.start, issue.end)) return blocked;
 				if (issue.replacement === message.replacement) return accepted;
-				draft.choose({ start: issue.start, end: issue.end, replacement: message.replacement, custom: message.custom === true });
+				if (message.custom || issue.replacement === undefined) {
+					this.replace(issue.start, issue.end, message.replacement);
+					return this.draftChanged();
+				}
+				draft.choose({ start: issue.start, end: issue.end, replacement: message.replacement, custom: false });
 				return this.checkText();
 			}
 			case 'edit': {

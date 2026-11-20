@@ -1,5 +1,5 @@
 import { listActions, mapRange, omitAction, TextReplay, spliceBetween, textActionLabel, type HistorySide } from './action-history';
-import { originalSpan, type Choice } from './text-review';
+import type { Choice } from './text-review';
 import { asciiWords, detectMarkov, markovBaseline, type MarkovOptions, type MarkovWord, type MarkovFinding, type TextSpan } from './markov';
 
 export type MarkovRun = Readonly<{ text: string; options: MarkovOptions; cached: boolean;
@@ -290,12 +290,6 @@ export class RequestReview {
 		else if (this.inTextReview) this.recordChange();
 		this.inTextReview = false;
 		this.selected = [];
-		// Finishing accepts the displayed replacements, including rare words the detector still flags.
-		for (const word of this.previewFlags()) {
-			if (!originalSpan(word, changes)) {
-				this.kept = [...this.kept, { id: this.nextApprovalId++, scope: 'occurrence', word, reason: 'Accepted replacement' }];
-			}
-		}
 		this.submit();
 	}
 
