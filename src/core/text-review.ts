@@ -1,6 +1,6 @@
 import type { HarperReview } from './harper-review';
 import type { TextChange } from './request-review';
-import { markovBaseline, score, type TextSpan } from './markov';
+import { asciiWords, markovBaseline, score, type TextSpan } from './markov';
 
 export type Choice = TextSpan & { replacement: string; custom: boolean };
 export type TextIssue = TextSpan & { candidates: string[]; replacement?: string };
@@ -52,6 +52,28 @@ export function hasPlausibleWording(text: string, flags: readonly TextSpan[], fi
 
 function overlaps(a: TextSpan, b: TextSpan) {
 	return a.start === b.start || (a.start < b.end && b.start < a.end);
+}
+
+/** Flag long runs and adjacent runs of the same letter, while leaving a standalone unit such as mm alone. */
+export function repeatedReplacementWords(text: string): TextSpan[] {
+	const words = asciiWords(text);
+	const flags: TextSpan[] = [];
+	for (let start = 0; start < words.length;) {
+		const first = words[start];
+		if (!/^([a-z])\1+$/i.test(first.text)) { start++; continue; }
+		const letter = first.text[0].toLowerCase();
+		let end = start + 1;
+		let letters = first.text.length;
+		for (; end < words.length; end++) {
+			const next = words[end];
+			if (!/^([a-z])\1+$/i.test(next.text) || next.text[0].toLowerCase() !== letter ||
+				!/^[\t ]+$/.test(text.slice(words[end - 1].end, next.start))) break;
+			letters += next.text.length;
+		}
+		if (letters >= 4) flags.push(...words.slice(start, end));
+		start = end;
+	}
+	return flags;
 }
 
 /** Give each Markov word its own decision, even if a grammar finding spans several words. */

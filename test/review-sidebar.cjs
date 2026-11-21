@@ -237,6 +237,29 @@ module.exports = async function verifySidebar() {
 		assert.equal(rewrites, 0);
 		click('restore');
 		await ensure(() => panel.snapshot.phase === 'draft', 'restore after replacement regression');
+		panel.type(replacementSource);
+		await ensure(() => panel.snapshot.canNext, 'repeated replacement input');
+		click('review');
+		await ensure(() => panel.snapshot.batch?.status === 'ready', 'repeated replacement review');
+		replaceWord('teh', 'mmmm mm');
+		await ensure(() => unresolved().join(' ') === 'mmmm mm', 'each repeated word needs a decision');
+		assert(panel.el('rewrite').disabled);
+		assert.equal(panel.el('source').querySelector('[data-display="mm mm"]'), null);
+		const repeated = panel.snapshot;
+		assert.equal(worker.dispatch({type: 'rewrite-reviewed', version: repeated.version, revision: repeated.revision}).status, 'blocked');
+		replaceWord('mmmm', 'the');
+		await ensure(() => unresolved().join(' ') === 'mm', 'short repetition stays flagged after correcting its neighbour');
+		assert(panel.el('rewrite').disabled);
+		click('undo');
+		await ensure(() => unresolved().join(' ') === 'mmmm mm', 'undo restores both repeated words');
+		click('redo');
+		await ensure(() => unresolved().join(' ') === 'mm', 'redo preserves the remaining flag');
+		panel.el('source').querySelector('[data-original="mm"]').click();
+		click('keep-once');
+		await ensure(() => panel.snapshot.batch?.status === 'ready' && !panel.el('rewrite').disabled, 'explicit approval clears repetition gate');
+		assert.equal(panel.snapshot.text, 'Please review the mm existing changes today.');
+		click('restore');
+		await ensure(() => panel.snapshot.phase === 'draft', 'restore after repeated replacement review');
 		for (const [sentence, suggestion] of [
 			['We ate luch at noon.', 'lunch'],
 			['Good luch with the exam.', 'luck'],

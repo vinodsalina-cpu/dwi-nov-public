@@ -1,7 +1,7 @@
 import type { LogCapture } from './review-logs';
 import { stepId } from './step-id';
 import type { HistorySide } from './action-history';
-import { hasPlausibleWording, meetsDraftMinimums, originalSpan, projectText, textIssues, type TextIssue } from './text-review';
+import { hasPlausibleWording, meetsDraftMinimums, originalSpan, projectText, repeatedReplacementWords, textIssues, type TextIssue } from './text-review';
 import { combinePreview } from './draft-preview';
 import { createHarperReviewer, type HarperReview } from './harper-review';
 import { QwenRewriteError, rewriteWithQwen } from './qwen-rewrite';
@@ -253,7 +253,7 @@ export class ReviewWorkflow {
 	private reviewIssues(findings: HarperReview['findings'], initialFlags: ReturnType<RequestReview['previewFlags']>) {
 		const { draft } = this;
 		const remaining = draft.withoutValidated(findings);
-		const flags = [...initialFlags];
+		const flags = [...new Map([...initialFlags, ...draft.replacementFlags()].map(flag => [flag.start, flag])).values()];
 		// A changed neighbour can put an untouched word inside a new Markov window.
 		// Each pass can only add previously unseen raw words.
 		const known = new Set(flags.map(flag => flag.start));
@@ -515,7 +515,7 @@ export class ReviewWorkflow {
 					message.replacement === draft.text.slice(issue.start, issue.end)) return blocked;
 				if (issue.replacement === message.replacement) return accepted;
 				if (message.custom || issue.replacement === undefined) {
-					this.replace(issue.start, issue.end, message.replacement);
+					this.replace(issue.start, issue.end, message.replacement, true);
 					return this.draftChanged();
 				}
 				draft.choose({ start: issue.start, end: issue.end, replacement: message.replacement, custom: false });
@@ -605,9 +605,13 @@ export class ReviewWorkflow {
 		}
 	}
 
-	private replace(start: number, end: number, text: string) {
+	private replace(start: number, end: number, text: string, checkRepetition = false) {
 		const before = this.draft.text;
-		this.draft.edit(before.slice(0, start) + text + before.slice(end), [{ rangeOffset: start, rangeLength: end - start, text }]);
+		const repeatedWords = checkRepetition ? repeatedReplacementWords(text).map(word => ({
+			start: start + word.start, end: start + word.end,
+		})) : [];
+		this.draft.edit(before.slice(0, start) + text + before.slice(end),
+			[{ rangeOffset: start, rangeLength: end - start, text }], repeatedWords);
 	}
 
 	private startEffect(job: ActiveJob, handoff: HarperHandoff): CommandResult {

@@ -6,7 +6,8 @@ export type MarkovRun = Readonly<{ text: string; options: MarkovOptions; cached:
 	findings: readonly MarkovFinding[]; flags: readonly MarkovWord[] }>;
 type MarkovObserver = (run: MarkovRun) => void;
 type Approval = Readonly<{ id: number; word: TextSpan & { text: string; score?: number }; advisory?: true; scope: 'term' | 'occurrence'; reason?: string }>;
-type DraftSnapshot = Readonly<{ text: string; approvals: readonly Approval[]; choices: readonly Choice[]; inTextReview: boolean; reviewed: boolean }>;
+type DraftSnapshot = Readonly<{ text: string; approvals: readonly Approval[]; choices: readonly Choice[];
+	repeatedWords: readonly TextSpan[]; inTextReview: boolean; reviewed: boolean }>;
 export type DraftTimeline = Readonly<{ current: DraftSnapshot; past: DraftSnapshot[]; future: DraftSnapshot[] }>;
 export type TextChange = Readonly<{ rangeOffset: number; rangeLength: number; text: string }>;
 export type ReviewState = 'editor' | 'review' | 'ready';
@@ -94,6 +95,23 @@ function moveSpan<T extends TextSpan>(item: T, from: string, onto: string, repla
 	return onto.slice(range.start, range.end) === from.slice(item.start, item.end) ? { ...item, ...range } : undefined;
 }
 
+function carryRepeatedWords(words: readonly TextSpan[], before: string, after: string, changes: readonly TextChange[]) {
+	if (!words.length) return [];
+	const edits = verifiedChanges(before, after, changes);
+	if (!edits) return [];
+	const tokens = new Map(asciiWords(after).map(word => [word.start, word]));
+	return words.flatMap(word => {
+		let shift = 0;
+		for (const edit of edits) {
+			if (edit.rangeOffset >= word.end) break;
+			if (edit.rangeOffset + edit.rangeLength > word.start) return [];
+			shift += edit.text.length - edit.rangeLength;
+		}
+		const token = tokens.get(word.start + shift);
+		return token?.end === word.end + shift ? [{ start: token.start, end: token.end }] : [];
+	});
+}
+
 function actionLabel(from: DraftSnapshot, to: DraftSnapshot): string {
 	if (from.text !== to.text) return textActionLabel(from.text, to.text);
 	const approval = to.approvals.find(a => !from.approvals.some(b => a.id === b.id));
@@ -127,7 +145,14 @@ function replayDraft(from: DraftSnapshot, to: DraftSnapshot, onto: DraftSnapshot
 		choices = choices.filter(v => v.start !== target.start || v.end !== target.end);
 		if (next) choices.push({ ...next, start: target.start, end: target.end });
 	}
-	return { text, approvals, choices, reviewed: from.reviewed === to.reviewed ? onto.reviewed : to.reviewed,
+	const repeatedWords = carryRepeatedWords(onto.repeatedWords, onto.text, text, changes);
+	for (const word of to.repeatedWords) {
+		const previous = moveSpan(word, to.text, from.text);
+		if (previous && from.repeatedWords.some(item => item.start === previous.start && item.end === previous.end)) continue;
+		const mapped = moveSpan(word, to.text, text, alignment);
+		if (mapped && !repeatedWords.some(item => item.start === mapped.start && item.end === mapped.end)) repeatedWords.push(mapped);
+	}
+	return { text, approvals, choices, repeatedWords, reviewed: from.reviewed === to.reviewed ? onto.reviewed : to.reviewed,
 		inTextReview: from.inTextReview === to.inTextReview ? onto.inTextReview : to.inTextReview };
 }
 
@@ -139,6 +164,7 @@ export class RequestReview {
 	private kept: readonly Approval[] = [];
 	private nextApprovalId = 0;
 	private selected: readonly Choice[] = [];
+	private repeatedWords: readonly TextSpan[] = [];
 	inTextReview = false;
 	get choices() { return this.selected; }
 	private detected?: { words: readonly MarkovWord[]; findings: readonly MarkovFinding[] };
@@ -174,7 +200,8 @@ export class RequestReview {
 	}
 
 	private snapshot(): DraftSnapshot {
-		return { text: this.text, approvals: this.approvals, choices: this.choices, inTextReview: this.inTextReview, reviewed: this.state === 'ready' || this.state === 'review' };
+		return { text: this.text, approvals: this.approvals, choices: this.choices, repeatedWords: this.repeatedWords,
+			inTextReview: this.inTextReview, reviewed: this.state === 'ready' || this.state === 'review' };
 	}
 
 	private recordChange(): void {
@@ -200,6 +227,7 @@ export class RequestReview {
 		this.currentText = snapshot.text;
 		this.kept = snapshot.approvals;
 		this.selected = snapshot.choices;
+		this.repeatedWords = snapshot.repeatedWords;
 		this.inTextReview = snapshot.inTextReview;
 		this.currentRevision++;
 		this.detected = undefined;
@@ -251,6 +279,10 @@ export class RequestReview {
 			(span.start < range.end || span.start === range.start)));
 	}
 
+	replacementFlags(): readonly TextSpan[] {
+		return this.withoutValidated(this.repeatedWords);
+	}
+
 	previewFlags(observe = this.observe): readonly MarkovWord[] {
 		const cached = !!this.detected;
 		if (!this.detected) {
@@ -293,11 +325,12 @@ export class RequestReview {
 		this.submit();
 	}
 
-	edit(text: string, changes: readonly TextChange[] = []): void {
+	edit(text: string, changes: readonly TextChange[] = [], repeatedWords: readonly TextSpan[] = []): void {
 		if (text === this.text) return;
 		this.recordChange();
 		const recheck = this.state === 'review';
 		this.kept = rebaseApprovals(this.kept, this.text, text, changes);
+		this.repeatedWords = [...carryRepeatedWords(this.repeatedWords, this.text, text, changes), ...repeatedWords];
 		if (this.selected.length) {
 			const edits = verifiedChanges(this.text, text, changes);
 			this.selected = edits ? this.selected.flatMap(choice => {
