@@ -9,3 +9,4 @@ out/test/**
 .vscode-test.mjs
 tsconfig.json
 *.vsix
+vendor/harper.js-3.3.0.tgz

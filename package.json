@@ -126,7 +126,7 @@
     "typescript": "^5.8.3"
   },
   "dependencies": {
-    "harper.js": "3.2.0",
+    "harper.js": "file:vendor/harper.js-3.3.0.tgz",
     "pino": "10.4.0"
   }
 }

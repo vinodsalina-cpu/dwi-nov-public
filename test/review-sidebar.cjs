@@ -237,6 +237,18 @@ module.exports = async function verifySidebar() {
 		assert.equal(rewrites, 0);
 		click('restore');
 		await ensure(() => panel.snapshot.phase === 'draft', 'restore after replacement regression');
+		for (const [sentence, suggestion] of [
+			['We ate luch at noon.', 'lunch'],
+			['Good luch with the exam.', 'luck'],
+		]) {
+			panel.type(sentence);
+			await ensure(() => panel.snapshot.canNext, 'context spelling input');
+			click('review');
+			await ensure(() => panel.snapshot.batch?.status === 'ready', 'context spelling review');
+			assert.equal(panel.el('source').querySelector('[data-original="luch"] .candidate')?.dataset.display, suggestion);
+			click('restore');
+			await ensure(() => panel.snapshot.phase === 'draft', 'restore after context spelling review');
+		}
 		panel.type(source.slice(0, 8));
 		panel.type(source);
 		await ensure(() => panel.snapshot?.text === source && panel.snapshot.canNext, 'type-ahead convergence');
@@ -297,9 +309,9 @@ module.exports = async function verifySidebar() {
 		assert(panel.el('logs-page').hidden && panel.el('open-logs').hidden && panel.el('info-id').disabled);
 		assert.equal(panel.el('step-2').getAttribute('aria-current'),'step');
 		panel.el('source').querySelector('[data-display="spelling"]').click();
-		const other = [...panel.el('suggestions').children].find(button => button.textContent === 'spewing');
+		const other = [...panel.el('suggestions').children].find(button => button.textContent === 'spring');
 		other.click();
-		await ensure(() => panel.el('source').querySelector('[data-display="spewing"]'), 'alternative inline');
+		await ensure(() => panel.el('source').querySelector('[data-display="spring"]'), 'alternative inline');
 		click('undo');
 		await ensure(() => panel.el('source').querySelector('[data-display="spelling"]') && panel.snapshot.batch?.status === 'ready', 'undo choice');
 		click('warning');
