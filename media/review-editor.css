@@ -107,6 +107,11 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 #history::before { position: absolute; inset-inline-start: -3px; }
 .workbench:has(#history-panel:popover-open) #history { background: var(--vscode-toolbar-activeBackground, var(--hover)); }
 .writing { flex: 1; min-block-size: 0; }
+.mapping-review { block-size: 100%; overflow: auto; overflow-wrap: anywhere; padding: 0 5px; }
+.mapping-review h2 { margin: 0 0 8px; font-size: 1.05em; }
+.mapping-review h3 { margin: 8px 0 3px; font-size: 1em; }
+.mapping-review :is(ol, ul) { margin: 0; padding-inline-start: 20px; }
+.mapping-review p { margin: 4px 0; }
 input, textarea, #source { color: var(--field-ink); background: var(--field); }
 input::placeholder, textarea::placeholder { color: var(--vscode-input-placeholderForeground); }
 .writing > :is(textarea, [contenteditable]) {

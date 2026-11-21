@@ -5,6 +5,7 @@
 	const source = $('source');
 	const stagedInput = $('step-input');
 	const rewriteText = $('rewrite-text');
+	const mappingReview = $('mapping-review');
 	const archiveDialog = $('archive-dialog');
 	const panel = $('inspector');
 	const warning = $('warning');
@@ -24,6 +25,7 @@
 	let wordingDrafts = Array.isArray(saved?.wordingDrafts) ? saved.wordingDrafts.filter(copy =>
 		Number.isSafeInteger(copy?.id) && typeof copy.source === 'string' &&
 		typeof copy.proposed === 'string' && typeof copy.wording === 'string') : [];
+	const checkedProposals = new Set();
 	let localBase;
 	let localBranch;
 	let archiveEdit = false;
@@ -66,7 +68,9 @@
 	function rememberPendingDraft() {
 		// A discarded webview can recover unsent typing. Clear it as soon as the host acknowledges it.
 		const draft = recoveredDraft ?? (localBase === undefined ? undefined : editor.value);
-		const wording = wordingDrafts.length ? wordingDrafts : undefined;
+		if (snapshot?.rewrite?.checkedWording !== undefined) checkedProposals.add(snapshot.rewrite.id);
+		const persistedWording = checkedProposals.size ? wordingDrafts.filter(copy => !checkedProposals.has(copy.id)) : wordingDrafts;
+		const wording = persistedWording.length ? persistedWording : undefined;
 		const draftBase = recoveredDraft !== undefined ? saved?.draftBase : localBase;
 		const draftBranch = recoveredDraft !== undefined ? saved?.draftBranch : localBase !== undefined ? localBranch : undefined;
 		if (saved?.draft === draft && saved?.draftBase === draftBase && saved?.draftBranch === draftBranch && saved?.requestId === requestId &&
@@ -328,7 +332,7 @@
 	function controls() {
 		modules.updateInfo();
 		const blocked = Boolean(pending) || composing || localBase !== undefined;
-		for (const step of [1, 2, 3]) $('step-' + step).disabled = blocked;
+		for (const step of [1, 2, 3, 4]) $('step-' + step).disabled = blocked;
 		for (const [action, prop] of Object.entries(historyActions)) {
 			$(action).disabled = !snapshot?.history[prop] || blocked;
 		}
@@ -346,6 +350,8 @@
 		if (source.getAttribute('contenteditable') !== editable) source.setAttribute('contenteditable', editable);
 		$('rewrite').disabled = blocked || checking() || (!snapshot?.rewrite && snapshot?.batch && !snapshot.canNext);
 		$('cancel').disabled = blocked;
+		$('check-mapping').disabled = blocked || snapshot?.phase !== 'proposal' || !rewriteText.value.trim();
+		$('mapping-back').disabled = $('retry-mapping').disabled = blocked;
 
 		$('approvals').inert = $('branches').inert = blocked;
 	}
@@ -356,7 +362,7 @@
 		}
 		if (type !== 'choose' || payload.custom) closeIssue();
 		// Correlate only our acknowledgements; worker broadcasts can arrive between them.
-		pending = {type, requestId: ++requestId, text: editor.value, version: snapshot?.version};
+		pending = {type, requestId: ++requestId, text: editor.value, version: snapshot?.version, backStep: payload.backStep};
 		rememberPendingDraft();
 		controls();
 		clearTimeout(ackTimer);
@@ -449,16 +455,52 @@
 	}
 	function selectStep(step) {
 		if (!snapshot || step > reached || pending || composing || localBase !== undefined) return;
+		if (step < 4 && snapshot.mapping) return send('back-from-mapping', {proposalId: snapshot.rewrite.id, backStep: step});
 		pageStep = step;
 		closeIssue();
 		render();
 		$('step-' + step).focus();
 	}
-	for (const step of [1, 2, 3]) $('step-' + step).addEventListener('click', () => selectStep(step));
+	for (const step of [1, 2, 3, 4]) $('step-' + step).addEventListener('click', () => selectStep(step));
+
+	function renderMapping(mapping) {
+		const status = $('mapping-status'), details = $('mapping-details');
+		details.replaceChildren();
+		status.textContent = {checking: 'Checking mapping…', mapped: 'Mapped', 'needs-revision': 'Needs revision',
+			failed: 'Check failed'}[mapping.status];
+		const paragraph = text => {
+			const item = document.createElement('p');
+			item.textContent = text;
+			details.append(item);
+		};
+		if (mapping.status === 'failed') return paragraph(mapping.message);
+		if (!mapping.frame) return;
+		const list = (label, values, ordered = false) => {
+			if (!values.length) return;
+			const heading = document.createElement('h3');
+			heading.textContent = label;
+			const items = document.createElement(ordered ? 'ol' : 'ul');
+			for (const value of values) {
+				const item = document.createElement('li');
+				item.textContent = value;
+				items.append(item);
+			}
+			details.append(heading, items);
+		};
+		const {frame} = mapping;
+		paragraph('Intent: ' + frame.root_intent.replaceAll('_', ' '));
+		const unresolved = frame.unresolved.length ? frame.unresolved : mapping.status === 'needs-revision' ?
+			[frame.task_intents.length ? 'The wording needs more context.' : 'The wording does not identify a requested action.'] : [];
+		list('Unresolved', unresolved);
+		list('Actions', frame.actions.map((action, index) => frame.task_intents[index] + ' · ' + action), true);
+		list('Scope', frame.scope);
+		list('Constraints', frame.constraints);
+		list('Supporting wording', frame.evidence);
+	}
 
 	function render() {
-		const { phase, batch, rewrite, history } = snapshot;
-		const last = rewrite ? 3 : batch?.expanded || ['ready','harper-reviewed','checking-harper','rewriting'].includes(phase) ? 2 : 1;
+		const { phase, batch, rewrite, history, mapping } = snapshot;
+		const last = mapping ? 4 : rewrite ? 3 : batch?.expanded || ['ready','harper-reviewed','checking-harper','rewriting'].includes(phase) ? 2 : 1;
 		const switched = history.activeBranch !== viewedBranch;
 		const advance = reached !== undefined && last > reached && pageStep === reached;
 		if (switched || advance) pageStep = last;
@@ -466,7 +508,7 @@
 		if (switched) inputCheck = undefined;
 		viewedBranch = history.activeBranch;
 		reached = last;
-		for (const step of [1, 2, 3]) {
+		for (const step of [1, 2, 3, 4]) {
 			const ball = $('step-' + step);
 			ball.hidden = step > last;
 			if (step === pageStep) ball.setAttribute('aria-current', 'step');
@@ -477,6 +519,9 @@
 		stagedInput.hidden = !revisitingInput();
 		source.hidden = pageStep !== 2;
 		rewriteText.hidden = pageStep !== 3;
+		mappingReview.hidden = pageStep !== 4;
+		$('tools').hidden = $('draft-info').hidden = pageStep === 4;
+		if (pageStep === 4 && mapping) renderMapping(mapping);
 		const working = inputVersions[viewedBranch];
 		if (revisitingInput()) {
 			const text = working?.base === snapshot.input ? working.text : snapshot.input;
@@ -486,13 +531,16 @@
 		if (rewrite) {
 			const local = currentWording();
 			if (local && local.wording === rewrite.confirmed) removeWording(local);
-			const wording = rewrite.confirmed ?? currentWording()?.wording ?? rewrite.proposed;
+			const wording = rewrite.confirmed ?? currentWording()?.wording ?? rewrite.checkedWording ?? rewrite.proposed;
 			if (rewriteText.value !== wording) rewriteText.value = wording;
 			rewriteText.readOnly = rewrite.confirmed !== undefined;
 		}
 		$('review').hidden = pageStep !== 1;
 		$('review').title = 'Review suggested edits';
 		$('rewrite').hidden = pageStep !== 2 || phase === 'rewriting';
+		$('check-mapping').hidden = pageStep !== 3 || phase !== 'proposal';
+		$('mapping-back').hidden = pageStep !== 4;
+		$('retry-mapping').hidden = pageStep !== 4 || mapping?.status !== 'failed';
 		$('cancel').hidden = pageStep !== 2 || !checking();
 		$('retry').hidden = editingInput() ? inputCheck?.entryStatus !== 'failed' :
 			batch?.status !== 'failed' && snapshot.entryStatus !== 'failed';
@@ -637,13 +685,15 @@
 			delete inputVersions[viewedBranch];
 			inputCheck = undefined;
 		}
+		if (data.status === 'accepted' && action?.type === 'back-from-mapping' && !snapshot.mapping) pageStep = action.backStep ?? 3;
 		if (!composing && localBase === undefined && editor.value !== snapshot.text) editor.value = snapshot.text;
 		flushDraft();
 		rememberPendingDraft();
 		render();
 		if (data.status === 'accepted' && ['restore', 'open-branch', 'open-copy'].includes(action?.type)) {
-			visibleEditor().focus();
+			visibleEditor()?.focus();
 		}
+		if (data.status === 'accepted' && action?.type === 'back-from-mapping') visibleEditor()?.focus();
 	});
 	function review() {
 		if ($('review').disabled || $('review').hidden) return;
@@ -853,6 +903,9 @@
 	$('retry').addEventListener('click', () => editingInput() ? stageInput('retry-text-review') : send('retry-text-review'));
 	$('cancel').addEventListener('click', () => send('cancel'));
 	$('rewrite').addEventListener('click', () => snapshot.rewrite ? selectStep(3) : send(snapshot.batch ? 'rewrite-reviewed' : 'rewrite'));
+	$('check-mapping').addEventListener('click', () => send('check-mapping', {proposalId: snapshot.rewrite.id, wording: rewriteText.value}));
+	$('retry-mapping').addEventListener('click', () => send('check-mapping', {proposalId: snapshot.rewrite.id, wording: snapshot.rewrite.checkedWording}));
+	$('mapping-back').addEventListener('click', () => selectStep(3));
 	$('cancel-archive').addEventListener('click', () => archiveDialog.close());
 	$('archive-input').addEventListener('click', () => {
 		const request = archiveRequest;
@@ -866,7 +919,7 @@
 		if (snapshot.phase !== 'proposal') return;
 		const proposal = snapshot.rewrite;
 		const prior = currentWording();
-		const before = prior?.wording ?? proposal.proposed;
+		const before = prior?.wording ?? proposal.checkedWording ?? proposal.proposed;
 		const undo = [...(prior?.undo ?? [])], redo = [...(prior?.redo ?? [])];
 		if (action === 'undo' && undo.length) { redo.push(before); rewriteText.value = undo.pop(); }
 		else if (action === 'redo' && redo.length) { undo.push(before); rewriteText.value = redo.pop(); }

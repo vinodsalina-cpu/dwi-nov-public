@@ -63,6 +63,8 @@ A session starts in `draft` with empty text. The observable phase is the Markov 
 | `proposal` | `keep-draft` matches the proposal ID | `confirmed`, releasing the exact reviewed source |
 | `confirmed` | Read worker input for the current version | Return the release and stay in `confirmed` |
 
+Step 3 **Next** checks the exact rewrite editor text and opens step 4 with **Mapped**, **Needs revision**, or **Check failed**. The check uses the intent frame and shows ordered actions, scope, constraints, supporting wording, and unresolved points. This rates whether the wording can be mapped. It does not determine whether the task can be executed. **Back to rewrite** retains the wording, clears the result, and cancels any check in progress. The Block 3 check and its submitted wording are held in the extension session and do not create a worker release.
+
 ### Rules shared by phases
 
 | Event | Guard and transition |

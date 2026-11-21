@@ -239,6 +239,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 				<button id="step-1" type="button" aria-label="Step 1: Input" data-step-name="Input" aria-current="step">1</button>
 				<button id="step-2" type="button" aria-label="Step 2: Suggested edits" data-step-name="Suggested edits" hidden>2</button>
 				<button id="step-3" type="button" aria-label="Step 3: Rewrite" data-step-name="Rewrite" hidden>3</button>
+				<button id="step-4" type="button" aria-label="Step 4: Mapping check" data-step-name="Mapping check" hidden>4</button>
 			</nav>
 			<div class="source-pane">
 				<header class="editor-bar">
@@ -258,6 +259,10 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 					<textarea id="request" aria-label="Request" spellcheck="false" disabled></textarea>
 					<textarea id="step-input" aria-label="Original input" spellcheck="false" hidden></textarea>
 					<textarea id="rewrite-text" aria-label="Rewritten draft" spellcheck="false" hidden></textarea>
+					<section id="mapping-review" class="mapping-review" aria-labelledby="mapping-status" hidden>
+						<h2 id="mapping-status" aria-live="polite"></h2>
+						<div id="mapping-details"></div>
+					</section>
 				</div>
 				<p id="notice" role="status"></p>
 			</div>
@@ -267,6 +272,9 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 					<button class="subtle" id="retry" type="button" hidden>Retry check</button>
 					<button id="cancel" type="button" hidden>Cancel</button>
 					<button class="subtle" id="rewrite" type="button" hidden>Rewrite</button>
+					<button class="subtle" id="check-mapping" type="button" hidden>Next</button>
+					<button class="subtle" id="mapping-back" type="button" hidden>Back to rewrite</button>
+					<button class="subtle" id="retry-mapping" type="button" hidden>Retry check</button>
 				</div>
 			</footer>
 		</div>

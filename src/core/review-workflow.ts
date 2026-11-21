@@ -6,11 +6,13 @@ import { hasPlausibleWording, isWordReplacement, meetsDraftMinimums, originalSpa
 import { combinePreview } from './draft-preview';
 import { createHarperReviewer, type HarperReview } from './harper-review';
 import { QwenRewriteError, rewriteWithQwen } from './qwen-rewrite';
+import { mapPrompt, type PromptMapping } from './prompt-mapping';
 import { RequestReview, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
 
 export type ReviewServices = Readonly<{
 	harper: (draft: HarperHandoff, signal: AbortSignal) => Promise<HarperReview>;
 	rewrite: (text: string, signal: AbortSignal) => Promise<string>;
+	mapPrompt?: typeof mapPrompt;
 }>;
 
 const localServices: ReviewServices = {
@@ -28,7 +30,10 @@ const localServices: ReviewServices = {
 
 type Checked = HarperReview & { groups: ReturnType<typeof combinePreview> };
 type Ready = { phase: 'ready' } | { phase: 'harper-reviewed'; harper: Checked };
-type Proposal = HarperHandoff & { id: number; proposed: string };
+type Proposal = HarperHandoff & { id: number; proposed: string; checkedWording?: string };
+type MappingResult = { status: 'checking' } | { status: 'mapped' | 'needs-revision'; frame: PromptMapping }
+	| { status: 'failed'; message: string };
+type MappingCheck = { id: string; proposal: Proposal; controller: AbortController; result: MappingResult };
 type ActiveJob = { phase: 'checking-harper' } | { phase: 'rewriting'; controller: AbortController; base: Ready };
 type Stage = Ready | ActiveJob
 	| { phase: 'proposal'; base: Ready; rewrite: Proposal }
@@ -44,6 +49,8 @@ export type ReviewCommand = { type: 'sync' } | (Readonly<{ version: number; revi
 	| { type: 'next' | 'start-review' | 'rewrite-reviewed' | 'retry-text-review' }
 	| { type: 'choose'; start: number; end: number; replacement: string; custom?: boolean }
 	| { type: 'replacement-clipped'; start: number; end: number }
+	| { type: 'check-mapping'; proposalId: number; wording: string }
+	| { type: 'back-from-mapping'; proposalId: number }
 	| { type: 'review' | 'undo' | 'redo' | 'restore' | 'harper' | 'rewrite' | 'cancel' }
 	| { type: 'drop-action'; side: HistorySide; index: number }
 	| { type: 'open-branch' | 'discard-branch'; id: number }
@@ -120,6 +127,7 @@ export class ReviewWorkflow {
 	private entryStatus?: 'checking' | 'allowed' | 'noise' | 'failed';
 	private batch?: ReviewBatch;
 	private input?: string;
+	private mapping?: MappingCheck;
 	private readonly thingsToNotify: Array<{ kind: 'multiple-words' | 'casing-mismatch'; branch: number;
 		revision: number; start: number; end: number }> = [];
 	readReplacementAttempts() { return structuredClone(this.thingsToNotify); }
@@ -153,6 +161,7 @@ export class ReviewWorkflow {
 					proposalId: 'rewrite' in stage ? stage.rewrite.id : undefined })).reverse() }, notice: this.notice,
 			harper: base.phase === 'harper-reviewed' ? base.harper : undefined,
 			rewrite: 'rewrite' in stage ? stage.rewrite as Proposal & { confirmed?: string } : undefined,
+			mapping: this.mapping?.result,
 			workerInput: this.readWorkerInput(this.version),
 		});
 	}
@@ -172,6 +181,7 @@ export class ReviewWorkflow {
 	}
 
 	private commit(notice?: string): CommandResult {
+		if (this.mapping && (this.stage.phase !== 'proposal' || this.stage.rewrite !== this.mapping.proposal)) this.clearMapping();
 		this.notice = notice;
 		this.version++;
 		for (const listener of [...this.listeners]) {
@@ -179,6 +189,25 @@ export class ReviewWorkflow {
 			catch { console.error('A review subscriber failed to process the update.'); }
 		}
 		return accepted;
+	}
+
+	private clearMapping() {
+		this.mapping?.controller.abort();
+		this.mapping = undefined;
+	}
+
+	private async runMapping(check: MappingCheck, wording: string) {
+		try {
+			const frame = await (this.services.mapPrompt ?? mapPrompt)(wording, check.controller.signal, check.id);
+			if (this.mapping !== check) return;
+			const needsRevision = !frame.task_intents.length || frame.needs_context || frame.unresolved.length > 0;
+			check.result = {status: needsRevision ? 'needs-revision' : 'mapped', frame};
+		} catch (error) {
+			if (this.mapping !== check) return;
+			check.result = {status: 'failed', message: error instanceof QwenRewriteError ? error.message :
+				'The mapping check did not return a valid frame. Try again or revise the wording.'};
+		}
+		this.commit();
 	}
 
 	private clearLint(): void {
@@ -354,6 +383,10 @@ export class ReviewWorkflow {
 	}
 
 	cancel(): void {
+		if (this.mapping?.result.status === 'checking') {
+			this.clearMapping();
+			this.commit();
+		}
 		clearTimeout(this.refreshTimer);
 		this.refreshTimer = undefined;
 		this.clearLint();
@@ -504,8 +537,24 @@ export class ReviewWorkflow {
 			return this.openBranch(++this.nextBranch, { timeline: copy.timeline(), stage: { phase: 'ready' }, title: message.text, copyKey: message.key });
 		}
 		if (this.batch && !['edit', 'undo', 'redo', 'drop-action', 'restore', 'revoke', 'validate', 'next', 'choose', 'replacement-clipped', 'retry-text-review',
-			'rewrite-reviewed', 'cancel', 'confirm-rewrite', 'keep-draft'].includes(message.type)) return blocked;
+			'rewrite-reviewed', 'cancel', 'confirm-rewrite', 'keep-draft', 'check-mapping', 'back-from-mapping'].includes(message.type)) return blocked;
 		switch (message.type) {
+			case 'check-mapping': {
+				if (!index(message.proposalId) || typeof message.wording !== 'string' || !message.wording.trim()) return invalid;
+				if (stage.phase !== 'proposal' || stage.rewrite.id !== message.proposalId || this.mapping?.result.status === 'checking') return blocked;
+				this.clearMapping();
+				const proposal = { ...stage.rewrite, checkedWording: message.wording };
+				this.stage = { ...stage, rewrite: proposal };
+				const check: MappingCheck = {id: stepId(), proposal, controller: new AbortController(), result: {status: 'checking'}};
+				this.mapping = check;
+				this.commit();
+				if (this.mapping === check) void this.runMapping(check, message.wording);
+				return accepted;
+			}
+			case 'back-from-mapping':
+				if (stage.phase !== 'proposal' || stage.rewrite.id !== message.proposalId || !this.mapping) return blocked;
+				this.clearMapping();
+				return this.commit();
 			case 'start-review':
 				if (this.batch || !this.canNext()) return blocked;
 				this.input = draft.text;
