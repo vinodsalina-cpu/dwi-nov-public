@@ -4,6 +4,25 @@ import { asciiWords, markovBaseline, score, type TextSpan } from './markov';
 
 export type Choice = TextSpan & { replacement: string; custom: boolean };
 export type TextIssue = TextSpan & { candidates: string[]; replacement?: string };
+const asciiWord = /^[A-Za-z]+$/;
+
+export function parseWordReplacement(value: string) {
+	const trimmed = value.replace(/^[\s\p{White_Space}]+|[\s\p{White_Space}]+$/gu, '');
+	const boundary = trimmed.search(/[\s\p{White_Space}]/u);
+	const first = boundary < 0 ? trimmed : trimmed.slice(0, boundary);
+	return { word: asciiWord.test(first) ? first : undefined, multiple: boundary >= 0 };
+}
+
+export function isWordReplacement(original: string, replacement: string) {
+	return !asciiWord.test(original) || asciiWord.test(replacement);
+}
+
+export function replacementCaseMismatch(original: string, replacement: string) {
+	if (!asciiWord.test(original) || !asciiWord.test(replacement)) return false;
+	if (/^[a-z]+$/.test(original)) return !/^[a-z]+$/.test(replacement);
+	if (/^[A-Z]+$/.test(original)) return !/^[A-Z]+$/.test(replacement);
+	return /^[A-Z][a-z]+$/.test(original) && !/^[A-Z][a-z]*$/.test(replacement);
+}
 const wordSegments = new Intl.Segmenter(undefined, { granularity: 'word' });
 const characters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const minimumWords = 5;
@@ -96,7 +115,8 @@ export function textIssues(text: string, flags: readonly TextSpan[], findings: H
 						edit.replacement.length < prefix.length + suffix.length) continue;
 					replacement = edit.replacement.slice(prefix.length, edit.replacement.length - suffix.length);
 				} else continue;
-				if (replacement !== original && !target.candidates.includes(replacement)) target.candidates.push(replacement);
+				if (replacement !== original && isWordReplacement(original, replacement) &&
+					!target.candidates.includes(replacement)) target.candidates.push(replacement);
 			}
 			if (!covered.length && target.candidates.length) issues.push(target);
 		}

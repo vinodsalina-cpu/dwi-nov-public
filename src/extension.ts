@@ -65,6 +65,7 @@ export function activate(context: vscode.ExtensionContext) {
 		subscribe: (listener: () => void) => workflow.subscribe(listener),
 		dispatch: (command: ReviewCommand) => workflow.dispatch(command),
 		readWorkerInput: (version: number) => workflow.readWorkerInput(version),
+		readReplacementAttempts: () => workflow.readReplacementAttempts(),
 	};
 }
 

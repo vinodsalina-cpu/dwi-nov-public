@@ -1,7 +1,8 @@
 import type { LogCapture } from './review-logs';
 import { stepId } from './step-id';
 import type { HistorySide } from './action-history';
-import { hasPlausibleWording, meetsDraftMinimums, originalSpan, projectText, repeatedReplacementWords, textIssues, type TextIssue } from './text-review';
+import { hasPlausibleWording, isWordReplacement, meetsDraftMinimums, originalSpan, parseWordReplacement, projectText,
+	repeatedReplacementWords, replacementCaseMismatch, textIssues, type TextIssue } from './text-review';
 import { combinePreview } from './draft-preview';
 import { createHarperReviewer, type HarperReview } from './harper-review';
 import { QwenRewriteError, rewriteWithQwen } from './qwen-rewrite';
@@ -42,6 +43,7 @@ export type ReviewCommand = { type: 'sync' } | (Readonly<{ version: number; revi
 	| { type: 'edit'; text: string }
 	| { type: 'next' | 'start-review' | 'rewrite-reviewed' | 'retry-text-review' }
 	| { type: 'choose'; start: number; end: number; replacement: string; custom?: boolean }
+	| { type: 'replacement-clipped'; start: number; end: number }
 	| { type: 'review' | 'undo' | 'redo' | 'restore' | 'harper' | 'rewrite' | 'cancel' }
 	| { type: 'drop-action'; side: HistorySide; index: number }
 	| { type: 'open-branch' | 'discard-branch'; id: number }
@@ -118,6 +120,19 @@ export class ReviewWorkflow {
 	private entryStatus?: 'checking' | 'allowed' | 'noise' | 'failed';
 	private batch?: ReviewBatch;
 	private input?: string;
+	private readonly thingsToNotify: Array<{ kind: 'multiple-words' | 'casing-mismatch'; branch: number;
+		revision: number; start: number; end: number }> = [];
+	readReplacementAttempts() { return structuredClone(this.thingsToNotify); }
+
+	private noteReplacement(kind: 'multiple-words' | 'casing-mismatch', start: number, end: number) {
+		this.thingsToNotify.push({kind, branch: this.activeBranch, revision: this.draft.revision, start, end});
+	}
+
+	private parseReplacement(value: string, start: number, end: number) {
+		const {word, multiple} = parseWordReplacement(value);
+		if (multiple) this.noteReplacement('multiple-words', start, end);
+		return word;
+	}
 	get submittedInput() { return this.input ?? (this.draft.inTextReview || this.draft.state === 'ready' ? this.draft.text : undefined); }
 	actionList(side: HistorySide) { return this.draft.actionList(side); }
 	get branchId() { return this.activeBranch; }
@@ -488,7 +503,7 @@ export class ReviewWorkflow {
 			copy.edit(message.text);
 			return this.openBranch(++this.nextBranch, { timeline: copy.timeline(), stage: { phase: 'ready' }, title: message.text, copyKey: message.key });
 		}
-		if (this.batch && !['edit', 'undo', 'redo', 'drop-action', 'restore', 'revoke', 'validate', 'next', 'choose', 'retry-text-review',
+		if (this.batch && !['edit', 'undo', 'redo', 'drop-action', 'restore', 'revoke', 'validate', 'next', 'choose', 'replacement-clipped', 'retry-text-review',
 			'rewrite-reviewed', 'cancel', 'confirm-rewrite', 'keep-draft'].includes(message.type)) return blocked;
 		switch (message.type) {
 			case 'start-review':
@@ -506,19 +521,28 @@ export class ReviewWorkflow {
 			case 'retry-text-review':
 				if (this.entryStatus === 'failed') return this.checkText('entry');
 				return this.batch?.status === 'failed' ? this.checkText() : blocked;
+			case 'replacement-clipped':
+				if (!index(message.start) || !index(message.end)) return invalid;
+				if (this.stage.phase !== 'ready' || this.batch?.status !== 'ready' ||
+					!this.batch.issues.some(issue => issue.start === message.start && issue.end === message.end)) return blocked;
+				this.noteReplacement('multiple-words', message.start, message.end);
+				return accepted;
 			case 'choose': {
 				if (!index(message.start) || !index(message.end) || typeof message.replacement !== 'string' ||
 					(message.custom !== undefined && typeof message.custom !== 'boolean')) return invalid;
 				if (this.batch?.status !== 'ready') return blocked;
 				const issue = this.batch.issues.find(item => item.start === message.start && item.end === message.end);
-				if (!issue || (!message.custom && !issue.candidates.includes(message.replacement)) ||
-					message.replacement === draft.text.slice(issue.start, issue.end)) return blocked;
-				if (issue.replacement === message.replacement) return accepted;
+				if (!issue) return blocked;
+				const original = draft.text.slice(issue.start, issue.end);
+				const replacement = message.custom ? this.parseReplacement(message.replacement, issue.start, issue.end) : message.replacement;
+				if (replacement === undefined || (!message.custom && !issue.candidates.includes(replacement)) || replacement === original) return blocked;
+				if (replacementCaseMismatch(original, replacement)) this.noteReplacement('casing-mismatch', issue.start, issue.end);
+				if (issue.replacement === replacement) return accepted;
 				if (message.custom || issue.replacement === undefined) {
-					this.replace(issue.start, issue.end, message.replacement, true);
+					this.replace(issue.start, issue.end, replacement, true);
 					return this.draftChanged();
 				}
-				draft.choose({ start: issue.start, end: issue.end, replacement: message.replacement, custom: false });
+				draft.choose({ start: issue.start, end: issue.end, replacement, custom: false });
 				return this.checkText();
 			}
 			case 'edit': {
@@ -545,8 +569,11 @@ export class ReviewWorkflow {
 			case 'correct': {
 				if (!index(message.start) || typeof message.text !== 'string') return invalid;
 				const flag = draft.flags.find(word => word.start === message.start);
-				if (draft.state !== 'review' || !flag || flag.text === message.text) return blocked;
-				this.replace(flag.start, flag.end, message.text);
+				if (draft.state !== 'review' || !flag) return blocked;
+				const replacement = this.parseReplacement(message.text, flag.start, flag.end);
+				if (!replacement || flag.text === replacement) return blocked;
+				if (replacementCaseMismatch(flag.text, replacement)) this.noteReplacement('casing-mismatch', flag.start, flag.end);
+				this.replace(flag.start, flag.end, replacement);
 				return this.draftChanged();
 			}
 			case 'keep':
@@ -588,7 +615,10 @@ export class ReviewWorkflow {
 				if (!index(message.finding) || !index(message.suggestion)) return invalid;
 				if (stage.phase !== 'harper-reviewed') return blocked;
 				const edit = stage.harper.findings[message.finding]?.suggestions[message.suggestion];
-				if (!edit || draft.text.slice(edit.start, edit.end) === edit.replacement) return blocked;
+				if (!edit) return blocked;
+				const original = draft.text.slice(edit.start, edit.end);
+				if (original === edit.replacement || !isWordReplacement(original, edit.replacement)) return blocked;
+				if (replacementCaseMismatch(original, edit.replacement)) this.noteReplacement('casing-mismatch', edit.start, edit.end);
 				this.replace(edit.start, edit.end, edit.replacement);
 				draft.submit();
 				return this.draftChanged('Harper suggestion applied.');

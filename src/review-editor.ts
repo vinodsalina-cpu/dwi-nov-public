@@ -167,6 +167,10 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 				if (flow.snapshot.version === version) postInput();
 				return;
 			}
+			if (message.type === 'replacement-clipped') {
+				workflow.dispatch(message);
+				return;
+			}
 			if (message.type === 'replacement-candidates') {
 				const result = await workflow.replacementCandidates(message.version, message.revision, message.start);
 				if (result) post({ type: 'replacement-candidates', ...result });

@@ -9,6 +9,8 @@
 	const panel = $('inspector');
 	const warning = $('warning');
 	const replacement = $('replacement');
+	const replacementWhitespace = /[\s\p{White_Space}]/u;
+	let clippedReplacement = false, replacementComposing = false, reportedClipping = false;
 	const ribbon = $('suggestions'), actionPanel = $('action-panel');
 	let candidates = [], selected = -1, desiredChoice, queuedAction, returnToFlag;
 	let actionMenu, menuToken = 0;
@@ -236,6 +238,7 @@
 		$('correction').hidden = !custom;
 		if (custom) {
 			replacement.value = '';
+			clippedReplacement = replacementComposing = reportedClipping = false;
 			$('replace').disabled = true;
 			replacement.focus();
 		}
@@ -792,14 +795,51 @@
 	$('next').addEventListener('click', () => cycleCandidate(1));
 	$('custom').addEventListener('click', () => setCustom(true));
 	$('back').addEventListener('click', () => { setCustom(false); fitRibbon(); $('custom').focus(); });
-	replacement.addEventListener('input', () => {
+	function reportClippedReplacement() {
 		const issue = issues[active];
-		$('replace').disabled = !issue || !replacement.value.trim() || replacement.value === editor.value.slice(issue.start, issue.end);
+		if (reportedClipping || !issue || !snapshot) return;
+		reportedClipping = true;
+		vscode.postMessage({type: 'replacement-clipped', version: snapshot.version, revision: snapshot.revision,
+			start: issue.start, end: issue.end});
+	}
+	function updateReplacement(raw = replacement.value) {
+		const issue = issues[active];
+		const input = raw.replace(/^[\s\p{White_Space}]+/u, '');
+		const boundary = input.search(replacementWhitespace);
+		const first = boundary < 0 ? input : input.slice(0, boundary);
+		clippedReplacement = boundary >= 0 && /^[A-Za-z]+$/.test(first);
+		if (clippedReplacement && input.slice(boundary).replace(/[\s\p{White_Space}]/gu, '')) reportClippedReplacement();
+		const value = clippedReplacement ? first : input;
+		if (replacement.value !== value) replacement.value = value;
+		$('replace').disabled = replacementComposing || !issue || !/^[A-Za-z]+$/.test(value) ||
+			value === editor.value.slice(issue.start, issue.end);
+	}
+	replacement.addEventListener('beforeinput', event => {
+		if (event.isComposing || !clippedReplacement || !event.inputType?.startsWith('insert') ||
+			replacement.selectionStart !== replacement.value.length || replacement.selectionEnd !== replacement.value.length) return;
+		if (event.cancelable) {
+			event.preventDefault();
+			if (event.data && !replacementWhitespace.test(event.data)) reportClippedReplacement();
+		}
 	});
+	replacement.addEventListener('paste', event => {
+		if (!event.clipboardData) return;
+		event.preventDefault();
+		const text = event.clipboardData.getData('text/plain');
+		const {value, selectionStart, selectionEnd} = replacement;
+		if (clippedReplacement && selectionStart === value.length && selectionEnd === value.length) {
+			if (text.replace(/[\s\p{White_Space}]/gu, '')) reportClippedReplacement();
+			return;
+		}
+		updateReplacement(value.slice(0, selectionStart) + text + value.slice(selectionEnd));
+	});
+	replacement.addEventListener('compositionstart', () => { replacementComposing = true; $('replace').disabled = true; });
+	replacement.addEventListener('compositionend', () => { replacementComposing = false; updateReplacement(); });
+	replacement.addEventListener('input', event => { if (!event.isComposing && !replacementComposing) updateReplacement(); });
 	$('correction').addEventListener('submit', event => {
 		event.preventDefault();
 		const issue = issues[active];
-		if (issue && !$('correction').hidden && !$('replace').disabled) {
+		if (issue && !$('correction').hidden && !$('replace').disabled && /^[A-Za-z]+$/.test(replacement.value)) {
 			applyWordAction('choose', {start: issue.start, end: issue.end, replacement: replacement.value, custom: true});
 		}
 	});
