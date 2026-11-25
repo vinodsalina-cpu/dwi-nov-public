@@ -200,7 +200,7 @@
     "compile": "tsc -p ./",
     "watch": "tsc --watch -p ./",
     "test": "npm run compile && vscode-test",
-    "test:review": "npm run compile && node --test test/edit-contract.cjs test/rewrite-contract.cjs test/context-sources.cjs && node test/request-review.cjs",
+    "test:review": "npm run compile && node --test test/edit-contract.cjs test/rewrite-contract.cjs test/context-sources.cjs test/step-three.cjs && node test/request-review.cjs",
     "test:contract": "npm run compile && node --test test/edit-contract.cjs",
     "test:project-context": "npm run compile && node --test test/project-context-core.cjs test/project-context-file-store.cjs test/review-checkpoint.cjs",
     "test:modernbert": "npm run compile && node prototypes/modernbert/test-runner.cjs",

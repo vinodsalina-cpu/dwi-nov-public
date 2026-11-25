@@ -21,8 +21,20 @@ export function activate(context: vscode.ExtensionContext) {
 	const bundle = join(context.extensionUri.fsPath, 'out', 'modernbert');
 	const worker = model = new ModernBertWorker({node: process.execPath, workingDirectory: bundle,
 		script: join(context.extensionUri.fsPath, 'out', 'core', 'modernbert', 'worker.js')});
-	return activateReview(context, {...localServices, rewrite: worker.rewrite,
-		mapPrompt: (wording, signal, id) => mapWithModernBert(worker, wording, signal, id)}, {headless: false, projectContext: true});
+	let modelTail: Promise<void> = Promise.resolve();
+	function runModel<T>(signal: AbortSignal, run: () => Promise<T>) {
+		const operation = modelTail.then(() => {
+			signal.throwIfAborted();
+			return run();
+		});
+		modelTail = operation.then(() => {}, () => {});
+		return operation;
+	}
+	const mapPrompt: NonNullable<ReviewServices['mapPrompt']> = (wording, signal, id) =>
+		runModel(signal, () => mapWithModernBert(worker, wording, signal, id));
+	return activateReview(context, {...localServices,
+		rewrite: (request, signal) => runModel(signal, () => worker.rewrite(request, signal)), mapPrompt, stepThree: {map: mapPrompt}},
+		{headless: false, projectContext: true});
 }
 
 export function activateReview(context: vscode.ExtensionContext, services: ReviewServices, options: {headless?: boolean; projectContext?: boolean} = {}) {
@@ -31,8 +43,16 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 	const configuration = () => vscode.workspace.getConfiguration('dwiNov');
 	let prefs = readPanelSettings(configuration());
 	const logs = new ReviewLogs(context.globalStorageUri.fsPath, () => prefs.source === 'markov', message => { void vscode.window.showWarningMessage(message); });
-	const workflow = new ReviewWorkflow(services, logs.capture);
 	let promptBinding: PromptBinding | undefined;
+	const workflow = new ReviewWorkflow(services.stepThree && projectViews ? {...services, stepThree: {
+		...services.stepThree,
+		async context(wording, signal) {
+			const projectId = promptBinding?.projectId;
+			if (!projectId) return {relevance: 'unknown', references: []};
+			try { return await projectViews.clarificationEvidence(projectId, wording, signal); }
+			catch { signal.throwIfAborted(); return {relevance: 'unknown', references: []}; }
+		}
+	}} : services, logs.capture);
 	let hydrating = false, actionGeneration = 0, lastSaved = '';
 	let saveTimer: NodeJS.Timeout | undefined, saveTail: Promise<void> = Promise.resolve(), closing: Promise<void> | undefined;
 	let queuedSave: string | undefined;

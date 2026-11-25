@@ -359,6 +359,39 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		return valid;
 	}
 
+	async clarificationEvidence(projectId: string, wording: string, signal: AbortSignal): Promise<import('../core/step-three').ApprovedEvidence> {
+		const unknown = {relevance: 'unknown' as const, references: []};
+		if (!vscode.workspace.isTrusted) return unknown;
+		const {entry, service} = await this.requireProject(projectId, true);
+		const project = await service.readProject(projectId);
+		const approved = project && isProjectValue(project.value) ? project.value.approvedContext : undefined;
+		const root = entry.root;
+		if (!root || !approved?.sources.length || await this.checkoutFingerprint(root) !== approved.basisFingerprint) return unknown;
+		const words = wording.toLowerCase().match(/[a-z][\w./-]{3,}/gu) ?? [];
+		const common = new Set(['please', 'would', 'should', 'could', 'after', 'before', 'change', 'there', 'which', 'when',
+			'that', 'this', 'thing', 'update', 'have', 'with', 'from', 'your', 'make', 'what', 'file', 'using', 'component', 'specific']);
+		const terms = [...new Set(words.filter(word => !common.has(word)))].slice(0, 24);
+		if (!terms.length) return unknown;
+		let complete = approved.sources.length <= 100;
+		const references: import('../core/step-three').Reference[] = [];
+		for (const source of approved.sources.slice(0, 100)) {
+			signal.throwIfAborted();
+			if (!await this.validateApprovedSource(root, source)) { complete = false; continue; }
+			const path = source.reference.toLowerCase();
+			const lines = source.excerpt.split(/\r?\n/u);
+			const line = lines.findIndex(value => {
+				const tokens = new Set(value.toLowerCase().match(/[a-z][\w./-]{3,}/gu) ?? []);
+				return terms.some(term => tokens.has(term));
+			});
+			if (line < 0 && !terms.some(term => path.split(/[/._-]/u).includes(term) || term === path)) continue;
+			const start = Math.max(0, line - 2);
+			references.push({ label: `${source.reference}:${Math.max(1, line + 1)}`,
+				excerpt: lines.slice(start, Math.max(3, line + 3)).join('\n').slice(0, 2_000) });
+			if (references.length === 3) break;
+		}
+		return { relevance: references.length ? 'match' : complete ? 'none' : 'unknown', references };
+	}
+
 	private async checkoutFingerprint(root: WorkspaceRoot): Promise<string | undefined> {
 		const matching = this.gitApi?.repositories.find(repository => repository.rootUri.scheme === 'file' && containsPath(root.canonicalPath, repository.rootUri.fsPath));
 		if (!matching) return undefined;

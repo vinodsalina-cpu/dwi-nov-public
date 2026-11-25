@@ -69,6 +69,59 @@ suite('Dwi Nov extension', () => {
 		} finally { api.dispatch({...stamp(), type: 'restore'}); }
 	});
 
+	test('routes real Step 3 assessments through a typed answer and three-attempt recovery', async function () {
+		this.timeout(120_000);
+		type Api = ReturnType<typeof import('../extension').activate>;
+		const api = await vscode.extensions.getExtension<Api>('dwi-nov.dwi-nov')!.activate();
+		type Payload<T> = T extends {version: number; revision: number} ? Omit<T, 'version' | 'revision'> : never;
+		function send(command: Payload<Parameters<Api['dispatch']>[0]>) {
+			const {version, revision} = api.getSnapshot();
+			return api.dispatch({...command, version, revision});
+		}
+		async function settled() {
+			const deadline = Date.now() + 30_000;
+			while (Date.now() < deadline) {
+				const result = api.getSnapshot().clarification;
+				if (result && result.status !== 'checking' && result.status !== 'resume') return result;
+				await new Promise(resolve => setTimeout(resolve, 25));
+			}
+			assert.fail(api.getSnapshot().notice ?? 'Step 3 did not finish.');
+		}
+		async function start(text: string) {
+			assert.equal(send({type:'edit', text}).status, 'accepted');
+			assert.equal(send({type:'review'}).status, 'accepted');
+			for (const flag of api.getSnapshot().flags) send({type:'keep', start:flag.start, scope:'occurrence'});
+			assert.equal(send({type:'use-reviewed-wording'}).status, 'accepted');
+			return settled();
+		}
+
+		try {
+			await vscode.commands.executeCommand('dwiNov.scratch');
+			const duration = await start('Keep the shared link active for TBD days.');
+			assert.equal(duration.status, 'questions');
+			assert.equal(duration.mapping, undefined);
+			assert.ok(duration.question);
+			assert.equal(send({type:'submit-clarification', questionId:duration.question.id, input:'NaNdays'}).status, 'invalid');
+			assert.equal(send({type:'submit-clarification', questionId:duration.question.id, input:'14 days'}).status, 'accepted');
+			const ready = await settled();
+			assert.equal(ready.status, 'ready');
+			assert.equal(ready.mapping?.wording, 'Keep the shared link active for 14 days.');
+			assert.deepEqual(ready.decisions, [{question:'How many days?', answer:'14 days'}]);
+			await vscode.commands.executeCommand('dwiNov.scratch');
+			let recovery = await start('Could you please fix that thing from before?');
+			for (let i = 0; i < 3; i++) {
+				assert.equal(recovery.status, 'questions');
+				assert.equal(recovery.total, 3);
+				assert.equal(recovery.position, i);
+				assert.ok(recovery.question);
+				assert.equal(send({type:'submit-clarification', questionId:recovery.question.id, input:'Same thing.'}).status, 'accepted');
+				recovery = await settled();
+			}
+			assert.equal(recovery.status, 'blocked');
+			assert.equal(recovery.mapping, undefined);
+		} finally { await vscode.commands.executeCommand('dwiNov.scratch'); }
+	});
+
 	test('persists, reopens, archives and restores a project prompt through the native host', async function () {
 		type Api = ReturnType<typeof import('../extension').activate>;
 		const extension = vscode.extensions.getExtension<Api>('dwi-nov.dwi-nov')!;

@@ -45,6 +45,7 @@
 	let viewedBranch = saved?.stepView?.branch;
 	let reached;
 	let inputVersions = saved?.inputVersions ?? {};
+	let clarificationDrafts = saved?.clarificationDrafts ?? {};
 	let inputCheck;
 	let previewId = 0;
 	let archiveRequest;
@@ -52,16 +53,27 @@
 	const currentWording = () => wordingDrafts.find(item => sameProposal(item, snapshot?.rewrite));
 	// Textareas normalize CRLF on read. Until an input event, keep the host's exact string.
 	const displayedWording = () => snapshot?.rewrite?.confirmed ?? currentWording()?.wording ??
-		snapshot?.rewrite?.checkedWording ?? snapshot?.rewrite?.proposed ?? '';
+		snapshot?.clarification?.wording ?? snapshot?.rewrite?.checkedWording ?? snapshot?.rewrite?.proposed ?? '';
 	let previewRequested = pageStep === 4;
 	const updateMapping = createMappingEditor({postMessage(message) {
 		if (message.type === 'save-mapping' || message.type === 'answer-question') send(message.type, message);
 		else vscode.postMessage(message);
 	}});
+	const clarification = createClarificationView({
+		snapshot: () => snapshot, send, post: message => vscode.postMessage(message),
+		loadDraft: key => clarificationDrafts[key],
+		storeDraft(key, value) {
+			if (!key || JSON.stringify(clarificationDrafts[key]) === JSON.stringify(value)) return;
+			clarificationDrafts = {...clarificationDrafts};
+			if (value === undefined) delete clarificationDrafts[key];
+			else clarificationDrafts[key] = value;
+			rememberPendingDraft();
+		}
+	});
 	const reviewTree = createReviewTree({
 		snapshot: () => snapshot, wording: displayedWording,
 		revisions: () => currentWording()?.undo ?? [],
-		post: message => vscode.postMessage(message), send, saveWording: exact => saveWording(undefined, exact), refresh: render,
+		post: message => vscode.postMessage(message), send, saveWording: exact => saveWording(undefined, exact), refresh: render, clarification,
 	});
 	const revisitingInput = () => pageStep === 1 && reached >= 2;
 	const editingInput = () => revisitingInput() && stagedInput.value !== snapshot.input;
@@ -88,8 +100,9 @@
 		const draftBranch = recoveredDraft !== undefined ? saved?.draftBranch : localBase !== undefined ? localBranch : undefined;
 		if (saved?.draft === draft && saved?.draftBase === draftBase && saved?.draftBranch === draftBranch && saved?.requestId === requestId &&
 			saved?.stepView?.branch === viewedBranch && saved?.stepView?.step === pageStep && saved?.inputVersions === inputVersions &&
-			saved?.wordingDrafts === wording && saved?.recoveredEdits === recoveredEdits) return;
-		saved = {requestId, draft, draftBase, draftBranch, stepView: {branch: viewedBranch, step: pageStep}, inputVersions, wordingDrafts: wording, recoveredEdits};
+			saved?.wordingDrafts === wording && saved?.recoveredEdits === recoveredEdits && saved?.clarificationDrafts === clarificationDrafts) return;
+		saved = {requestId, draft, draftBase, draftBranch, stepView: {branch: viewedBranch, step: pageStep}, inputVersions, wordingDrafts: wording,
+			recoveredEdits, clarificationDrafts};
 		vscode.setState(saved);
 	}
 	function sameProposal(copy, proposal) {
@@ -375,7 +388,8 @@
 		const editable = editor.readOnly ? 'false' : 'plaintext-only';
 		if (source.getAttribute('contenteditable') !== editable) source.setAttribute('contenteditable', editable);
 		const checkingWording = snapshot?.rewrite?.review.status === 'checking';
-		$('check-mapping').disabled = blocked || reviewTree.editing() || snapshot?.phase !== 'proposal' || checkingWording || !displayedWording().trim();
+		$('check-mapping').disabled = blocked || reviewTree.editing() || snapshot?.phase !== 'proposal' || checkingWording || !displayedWording().trim() ||
+			(snapshot?.clarificationEnabled && !snapshot?.clarification?.mapping);
 		$('mapping-back').disabled = $('retry-mapping').disabled = blocked;
 
 		$('approvals').inert = $('branches').inert = blocked;
@@ -388,7 +402,8 @@
 		}
 		if (type !== 'choose' || committingWord) closeIssue();
 		// Correlate only our acknowledgements; worker broadcasts can arrive between them.
-		pending = {type, requestId: ++requestId, text: editor.value, version: snapshot?.version, backStep: payload.backStep};
+		pending = {type, requestId: ++requestId, text: editor.value, version: snapshot?.version, backStep: payload.backStep,
+			draftKey: type === 'submit-clarification' ? clarification.draftKey() : undefined};
 		rememberPendingDraft();
 		controls();
 		clearTimeout(ackTimer);
@@ -492,7 +507,7 @@
 
 	function render() {
 		const { phase, batch, rewrite, history, mapping } = snapshot;
-		const last = mapping && previewRequested ? 4 : rewrite ? 3 : batch?.expanded || ['ready','harper-reviewed','checking-harper','rewriting'].includes(phase) ? 2 : 1;
+		const last = mapping && previewRequested ? 4 : rewrite || snapshot.clarification ? 3 : batch?.expanded || ['ready','harper-reviewed','checking-harper','rewriting'].includes(phase) ? 2 : 1;
 		const switched = history.activeBranch !== viewedBranch;
 		const advance = reached !== undefined && last > reached && pageStep === reached;
 		if (switched || advance) pageStep = last;
@@ -531,7 +546,8 @@
 		}
 		$('review').hidden = pageStep > 2;
 		$('review').title = pageStep === 2 ? 'Continue with reviewed wording' : 'Review suggested edits';
-		$('check-mapping').hidden = pageStep !== 3 || phase !== 'proposal';
+		$('check-mapping').hidden = pageStep !== 3 || phase !== 'proposal' ||
+			(snapshot.clarificationEnabled && !snapshot.clarification?.mapping);
 		$('mapping-back').hidden = pageStep !== 4;
 		$('retry-mapping').hidden = pageStep !== 4 || mapping?.status !== 'failed';
 		$('retry').hidden = pageStep === 2 || (editingInput() ? inputCheck?.entryStatus !== 'failed' :
@@ -620,6 +636,7 @@
 		}
 		if (data?.type === 'copy-result') { updateMapping(data); return; }
 		if (data?.type === 'input-highlights') { reviewTree.highlights(data); return; }
+		if (data?.type === 'clarification-files' || data?.type === 'clarification-resource-error') { clarification.receive(data); return; }
 		if (data?.type === 'input-preview') {
 			if (!snapshot || data.id !== inputCheck?.id || data.branch !== viewedBranch || data.base !== snapshot.input) return;
 			if (inputCheck.action && data.text !== stagedInput.value) {
@@ -642,7 +659,18 @@
 			pending = undefined;
 		}
 		if (!snapshot || data.version >= snapshot.version) {
-			snapshot = action?.type === 'edit' && data.status === 'stale' ? {...data, notice: undefined} : data;
+		const handledNotice = action?.type === 'submit-clarification' || (action?.type === 'edit' && data.status === 'stale');
+		snapshot = handledNotice ? {...data, notice: undefined} : data;
+		}
+		clarification.result(action, data);
+		if (snapshot.clarification) {
+			const {session, questionIds} = snapshot.clarification;
+			const active = new Set(questionIds.map(id => session + ':' + id));
+			for (const key of Object.keys(clarificationDrafts)) {
+				if (key.startsWith(session + ':') && !active.has(key)) {
+					clarificationDrafts = {...clarificationDrafts}; delete clarificationDrafts[key];
+				}
+			}
 		}
 		updateMapping({...snapshot, summary:snapshot.sections,
 			proposalId:snapshot.rewrite?.id, wording:snapshot.rewrite?.checkedWording,
@@ -1042,12 +1070,14 @@
 		if (event.newState === 'open') { closeIssue(); closeActionMenu(); }
 	});
 	document.querySelector('.writing').addEventListener('beforeinput', e => {
-		if (mappingReview.contains(e.target) || $('tree-mappings').contains(e.target) || !['historyUndo','historyRedo'].includes(e.inputType)) return;
+		if (mappingReview.contains(e.target) || $('tree-mappings').contains(e.target) || $('tree-clarification').contains(e.target) ||
+			!['historyUndo','historyRedo'].includes(e.inputType)) return;
 		e.preventDefault();
 		history(e.inputType === 'historyUndo' ? 'undo' : 'redo');
 	});
 	document.querySelector('.writing').addEventListener('keydown', e => {
-		if (mappingReview.contains(e.target) || $('tree-mappings').contains(e.target) || !(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing) return;
+		if (mappingReview.contains(e.target) || $('tree-mappings').contains(e.target) || $('tree-clarification').contains(e.target) ||
+			!(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing) return;
 		const key = e.key.toLowerCase();
 		if (key === 'enter' && !$('review').hidden) { e.preventDefault(); review(); }
 		else if (key === 'z' || (key === 'y' && e.ctrlKey)) {

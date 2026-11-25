@@ -1,5 +1,5 @@
 // The host owns the validated frame. This view holds disclosure state and unfinished node edits.
-function createReviewTree({snapshot, wording, revisions, post, send, saveWording, refresh}) {
+function createReviewTree({snapshot, wording, revisions, post, send, saveWording, refresh, clarification}) {
 	const $ = id => document.getElementById(id);
 	const groups = [
 		['Objective', ['objective']], ['Requirements', ['requirements']], ['Decisions', ['decisions']],
@@ -10,16 +10,20 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 	let proposalId, root = 'input', openNode, editingWording = false, showHistory = false;
 	let wantsMapping = false, conflictNotice;
 	let shownWording, highlightToken = 0, signature, fieldSave, frameId;
+	let clarificationSession, clarificationStatus;
+	const inline = s => s.clarificationEnabled ? s.clarification?.mapping : s.mapping;
+	const sectionsFor = s => s.clarificationEnabled ? s.clarificationSections : s.sections;
 	const element = (tag, value) => { const node = document.createElement(tag); if (value !== undefined) node.textContent = value; return node; };
 	function button(label, action) {
 		const b = element('button', label); b.type = 'button'; b.addEventListener('click', action); return b;
 	}
 	function toggleRoot(name) {
+		if (name === 'mappings' && $('mappings-node').disabled) return;
 		root = root === name ? undefined : name;
 		if (root === 'mappings') {
 			editingWording = false;
 			const s = snapshot();
-			wantsMapping = s.rewrite?.checkedWording !== wording() || !s.mapping;
+			wantsMapping = !s.clarificationEnabled && (s.rewrite?.checkedWording !== wording() || !s.mapping);
 		}
 		refresh();
 	}
@@ -31,6 +35,8 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 	}
 	$('input-node').onclick = () => toggleRoot('input');
 	$('mappings-node').onclick = () => toggleRoot('mappings');
+	$('clarification-node').onclick = () => toggleRoot('clarification');
+	$('clarification-review').onclick = () => { root = 'clarification'; refresh(); $('clarification-node').focus(); };
 	$('tree-retry').onclick = requestMap;
 	$('rewrite-input').onclick = () => {
 		const s = snapshot();
@@ -46,7 +52,14 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 	}
 	$('input-read').ondblclick = beginWording;
 	$('input-read').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); beginWording(); } };
-	$('done-wording').onclick = () => { editingWording = false; refresh(); $('input-read').focus(); };
+	$('done-wording').onclick = () => {
+		editingWording = false;
+		const s = snapshot();
+		if (s.clarificationEnabled && s.rewrite && s.clarification?.wording !== wording()) {
+			send('review-step-three-wording', {proposalId: s.rewrite.id, wording: wording()});
+		}
+		refresh(); $('input-read').focus();
+	};
 	function versions(s) {
 		const rows = [['Original input',s.input ?? s.text],['Reviewed input',s.rewrite.text],
 			...(s.rewrite.previousWordings ?? []).map(value => ['Earlier wording',value]),
@@ -96,13 +109,14 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 		}
 	}
 	function drawNodes(s) {
-		const host = $('mapping-nodes'), m = s.mapping;
+		const host = $('mapping-nodes'), m = inline(s), sections = sectionsFor(s);
 		host.replaceChildren();
-		if (!s.sections || !m?.frame || s.rewrite.checkedWording !== wording()) return;
+		if (!sections || !m?.frame || (s.clarificationEnabled ? s.clarification.wording !== wording() : s.rewrite?.checkedWording !== wording())) return;
 		for (const [name,keys] of groups) {
-			const lines = keys.flatMap(k => s.sections[k] ?? []);
+			const lines = keys.flatMap(k => sections[k] ?? []);
+			const decisions = name === 'Decisions' ? s.clarification?.decisions ?? [] : [];
 			const draft = drafts.get(name);
-			if (!lines.length && !draft) continue;
+			if (!lines.length && !draft && !decisions.length) continue;
 			const opened = openNode === name;
 			const row = element('div'); row.className = 'review-tree-row';
 			const toggle = button(name, () => {
@@ -114,68 +128,108 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 			}
 			row.append(toggle); host.append(row); if (!opened) continue;
 			const body = element('div'); body.className = 'tree-children node-body'; host.append(body);
-			fieldsFor(name,keys,s.sections,body,draft);
+			fieldsFor(name,keys,sections,body,draft);
+			if (decisions.length) {
+				const list = element('dl'); list.className = 'clarification-decisions';
+				for (const decision of decisions) list.append(element('dt','Question'), element('dd',decision.question),
+					element('dt','Answer'), element('dd',decision.answer));
+				body.append(list);
+			}
+			if (!lines.length && !draft) continue;
 			const edit = button(draft ? 'Done' : 'Edit', () => {
 				if (!draft) {
 					conflictNotice = undefined;
-					drafts.set(name,{text:Object.fromEntries(keys.map(k=>[k,(s.sections[k] ?? []).join('\n')])),
-						base:Object.fromEntries(keys.map(k=>[k,s.sections[k] ?? []]))});
+					drafts.set(name,{text:Object.fromEntries(keys.map(k=>[k,(sections[k] ?? []).join('\n')])),
+						base:Object.fromEntries(keys.map(k=>[k,sections[k] ?? []]))});
 					signature = undefined; refresh(); host.querySelector('textarea')?.focus(); return;
 				}
-				const live = snapshot(), updates = {...live.mapping.frame.reviewFields};
+				const live = snapshot(), mapping = inline(live), latestSections = sectionsFor(live);
+				if (!mapping || !latestSections) return;
+				const updates = {...mapping.frame.reviewFields};
 				for (const key of keys) {
 					const next = draft.text[key].split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
 					if (JSON.stringify(next) === JSON.stringify(draft.base[key])) continue;
-					if (JSON.stringify(live.sections[key] ?? []) !== JSON.stringify(draft.base[key])) {
+					if (JSON.stringify(latestSections[key] ?? []) !== JSON.stringify(draft.base[key])) {
 						conflictNotice = 'This entry changed in another view. Review the current value before editing.';
 						drafts.delete(name); signature = undefined; refresh(); return;
 					}
 					updates[key] = next;
 				}
-				if (JSON.stringify(updates) === JSON.stringify(live.mapping.frame.reviewFields ?? {})) {
+				if (JSON.stringify(updates) === JSON.stringify(mapping.frame.reviewFields ?? {})) {
 					drafts.delete(name); signature = undefined; refresh(); $(toggle.id)?.focus(); return;
 				}
 				fieldSave = name; edit.disabled = true;
-				send('save-mapping', {proposalId, frameId:live.mapping.frame.id, editVersion:live.mapping.editVersion,
-					frame:{...live.mapping.frame,reviewFields:updates}});
+				if (live.clarificationEnabled) send('save-step-three-mapping', {frameId:mapping.frame.id, editVersion:mapping.editVersion, fields:updates});
+				else send('save-mapping', {proposalId, frameId:mapping.frame.id, editVersion:mapping.editVersion,
+					frame:{...mapping.frame,reviewFields:updates}});
 			});
 			edit.disabled = !!fieldSave; row.append(edit);
 		}
 	}
 	function result(type,status) {
-		if (type === 'save-mapping' && fieldSave) {
+		if ((type === 'save-mapping' || type === 'save-step-three-mapping') && fieldSave) {
 			if (status === 'accepted') drafts.delete(fieldSave);
 			fieldSave = undefined; signature = undefined;
 		}
 	}
 	function render(s, visible, busy) {
 		$('review-tree').hidden = !visible;
-		if (!s.rewrite || proposalId !== s.rewrite.id) {
+		const q = s.clarification;
+		const sessionChanged = q?.session !== clarificationSession;
+		if (proposalId !== s.rewrite?.id || sessionChanged) {
 			proposalId = s.rewrite?.id; root = 'input'; openNode = undefined;
 			wantsMapping = editingWording = showHistory = false; conflictNotice = undefined; shownWording = signature = frameId = fieldSave = undefined; drafts.clear();
 		}
+		if (sessionChanged) { clarificationSession = q?.session; clarificationStatus = undefined; }
+		const mapped = inline(s);
+		const canMap = !s.clarificationEnabled || (!!mapped && q.wording === wording());
+		const previousStatus = clarificationStatus;
+		if (q?.status !== previousStatus) {
+			clarificationStatus = q?.status;
+			if (q?.status === 'blocked') root = 'input';
+			else if (q?.status === 'ready') root = 'mappings';
+			else if (q?.status === 'questions') root = canMap ? 'mappings' : 'clarification';
+		}
+		if (root === 'mappings' && !canMap) root = q?.question ? 'clarification' : 'input';
+		const reviewing = q?.status === 'ready';
+		const showQuestions = !!q?.question && q.status !== 'blocked' && (!reviewing || root === 'clarification');
+		$('clarification-row').hidden = !showQuestions;
+		$('clarification-row').dataset.severity = q?.severity ?? 'low';
+		$('clarification-node').setAttribute('aria-expanded', String(showQuestions && root === 'clarification'));
+		$('tree-clarification').hidden = !showQuestions || root !== 'clarification';
+		$('mappings-node').disabled = !canMap;
+		$('mappings-node').classList.toggle('mapping-locked', !canMap);
+		$('mappings-node').title = canMap ? '' : 'Resolve the blocking questions to open Mappings';
+		$('clarification-terminal').hidden = q?.status !== 'blocked';
+		$('clarification-review').hidden = !reviewing || !q.reached;
+		clarification.render(q, visible && showQuestions && root === 'clarification', busy, reviewing);
 		$('rewrite-text').hidden = !visible || !editingWording || root !== 'input';
-		if (!visible || !s.rewrite) return;
-		if (s.mapping?.frame && frameId !== s.mapping.frame.id) { frameId = s.mapping.frame.id; drafts.clear(); signature = undefined; }
+		if (!visible || (!s.rewrite && !q)) return;
+		if (mapped?.frame && frameId !== mapped.frame.id) { frameId = mapped.frame.id; drafts.clear(); signature = undefined; }
+		if (s.clarificationEnabled && !busy && (q?.status === 'resume' || (!q && s.phase === 'proposal' &&
+			s.rewrite.review.status === 'ready' && !s.rewrite.review.groups.length))) {
+			Promise.resolve().then(() => { if (snapshot() === s) send('resume-clarification'); });
+		}
 		const inputOpen = root === 'input';
 		$('tree-input').hidden = !inputOpen;
-		$('rewrite-input').hidden = !inputOpen;
-		$('input-history').hidden = !inputOpen;
+		$('rewrite-input').hidden = !inputOpen || !s.rewrite || q?.status === 'blocked';
+		$('input-history').hidden = !inputOpen || !s.rewrite;
 		$('tree-mappings').hidden = root !== 'mappings';
 		$('input-node').setAttribute('aria-expanded',String(inputOpen));
 		$('mappings-node').setAttribute('aria-expanded',String(root === 'mappings'));
-		const mutable = !busy && s.phase === 'proposal' && s.rewrite.review.status !== 'checking';
+		const mutable = !busy && s.phase === 'proposal' && s.rewrite?.review.status !== 'checking';
 		$('rewrite-input').disabled = !mutable || drafts.size > 0 || !wording().trim();
 		$('input-read').hidden = editingWording; $('done-wording').hidden = !editingWording;
 		$('input-versions').hidden = !showHistory; $('input-history').setAttribute('aria-expanded',String(showHistory));
-		if (showHistory && root === 'input') versions(s);
+		if (showHistory && root === 'input' && s.rewrite) versions(s);
 		if (root === 'input' && !editingWording && shownWording !== wording()) {
 			shownWording = wording(); $('input-read').textContent = shownWording;
-			post({type:'input-highlights',proposalId,token:++highlightToken,wording:shownWording});
+			if (s.rewrite) post({type:'input-highlights',proposalId,token:++highlightToken,wording:shownWording});
 		}
-		const m = s.rewrite.checkedWording === wording() ? s.mapping : undefined;
+		const m = s.clarificationEnabled ? mapped : s.rewrite?.checkedWording === wording() ? s.mapping : undefined;
 		const loading = m?.status === 'checking';
-		$('tree-status').textContent = loading ? 'Checking mapping…' : conflictNotice ?? m?.message ?? (m?.frame && !Object.values(s.sections ?? {}).some(v=>v.length) ? 'No mapping entries.' : '');
+		const hasEntries = !!q?.decisions.length || Object.values(sectionsFor(s) ?? {}).some(values => values.length);
+		$('tree-status').textContent = loading ? 'Checking mapping…' : conflictNotice ?? m?.message ?? (m?.frame && !hasEntries ? 'No mapping entries.' : '');
 		$('tree-retry').hidden = !!m && m.status !== 'failed'; $('tree-retry').disabled = !mutable;
 		if (root === 'mappings') {
 			if (wantsMapping && mutable) {
@@ -184,6 +238,10 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 			const stamp = JSON.stringify([m?.frame?.id,m?.editVersion,m?.status,openNode,fieldSave]);
 			if (signature !== stamp) { signature = stamp; drawNodes(s); }
 		}
+		if (previousStatus === 'checking' && q?.status === 'blocked') $('clarification-terminal').focus();
+		else if (previousStatus === 'checking' && q?.status === 'ready') $('mappings-node').focus();
+		else if (previousStatus === 'checking' && q?.status === 'questions' && root === 'clarification')
+			$('clarification-controls').querySelector('textarea, input, button')?.focus();
 	}
 	return {render, highlights, result, editing:() => editingWording || drafts.size > 0};
 }

@@ -1,0 +1,207 @@
+const assert = require('node:assert/strict');
+const {test} = require('node:test');
+const {setTimeout: wait} = require('node:timers/promises');
+const {validateAnswer} = require('../out/core/question-input');
+const {activeDecisions, assessStepThree, commitAnswer, newHistory, restoreClarification} = require('../out/core/step-three');
+const {readPromptMapping} = require('../out/core/prompt-mapping');
+const {ReviewWorkflow} = require('../out/core/review-workflow');
+
+function parsed(wording, id, unresolved = [], actionable = true) {
+	const action = wording.split(/\s+/u)[0];
+	return readPromptMapping({root_intent: actionable ? 'OTHER' : 'UNKNOWN', task_intents: actionable ? ['OTHER'] : [],
+		actions: actionable ? [action] : [], scope: [], constraints: [], evidence: [wording], unresolved,
+		needs_context: !!unresolved.length || !actionable}, wording, id, 'parser');
+}
+const signal = new AbortController().signal;
+const check = (history, map) => assessStepThree(history, {map}, 'test-frame', signal);
+const answer = value => ({kind:'answered', value});
+
+async function until(read, description) {
+	for (let index = 0; index < 200; index++) {
+		const value = read();
+		if (value) return value;
+		await wait(5);
+	}
+	assert.fail(description);
+}
+
+function harness(t, map, checkpoint) {
+	const wording = 'Update the export settings for the current project.';
+	const flow = new ReviewWorkflow({harper: async source => ({...source, findings: []}),
+		rewrite() { throw new Error('reviewed wording should be used directly'); }, stepThree: {map}});
+	t.after(() => flow.cancel());
+	function send(type, fields = {}) {
+		const {version, revision} = flow.snapshot;
+		return flow.dispatch({type, version, revision, ...fields});
+	}
+	function accept(type, fields) { assert.equal(send(type, fields).status, 'accepted', type); }
+	if (checkpoint) assert.equal(flow.restoreCheckpoint(checkpoint), true);
+	else {
+		accept('edit', {text: wording}); accept('review');
+		for (const word of flow.snapshot.flags) accept('keep', {start: word.start, scope: 'occurrence'});
+		accept('use-reviewed-wording');
+	}
+	return {flow, accept, send, state: () => flow.snapshot.clarification,
+		move(position) { accept('navigate-clarification', {questionId: flow.snapshot.clarification.question.id, position}); },
+		respond(input) { accept('submit-clarification', {questionId: flow.snapshot.clarification.question.id, input}); }};
+}
+
+test('question validation consumes the entire input and retains valid choices when Other is discarded', () => {
+	const days = {kind:'value', format:'integer', unit:'days', min:1, max:30};
+	for (const raw of ['NaNdays','Infinity','14 elephants','2.5 days','0','31','14 days more','14\ndays','0x10','12junk']) {
+		assert.equal(validateAnswer(days, raw).ok, false, raw);
+	}
+	assert.deepEqual(validateAnswer(days, '14 days'), validateAnswer(days, '14'));
+	const modes = {kind:'choice', multiple:true, other:true, options:[{id:'email', label:'Email'},{id:'sms',label:'Text message'}]};
+	for (const other of ['  ', ' EMAIL ', 'x'.repeat(257), '\0bad']) {
+		const checked = validateAnswer(modes, {selected:['sms','email'], other});
+		assert.deepEqual(checked.value, {selected:['email','sms']});
+		assert.match(checked.alert, /discarded/u);
+		assert.equal(validateAnswer(modes, {selected:[], other}).ok, false);
+	}
+	assert.deepEqual(validateAnswer(modes, {selected:['sms'], other:'In-app'}).value, {selected:['sms'],other:'In-app'});
+	assert.equal(validateAnswer({kind:'value',format:'date'}, '2025-02-30').ok, false);
+	assert.equal(validateAnswer({kind:'value',format:'time'}, '24:00').ok, false);
+	const file = {uri:'file:///test/schedule.txt',label:'schedule.txt'};
+	assert.equal(validateAnswer({kind:'file'}, [file.uri]).ok, false);
+	assert.deepEqual(validateAnswer({kind:'file'}, [file.uri], [file]).value, [file]);
+});
+
+test('direct mapping and exact typed decisions use the same assessment interface', async () => {
+	const source = 'Keep the shared link active for TBD days.';
+	const history = newHistory(source);
+	const map = async (wording, _, id) => parsed(wording,id);
+	assert.equal((await check(newHistory('Verify the link works for reviewers.'), map)).status, 'ready');
+	assert.equal((await check(history,map)).status, 'questions');
+	assert.equal(history.path[0].question.control.unit, 'days');
+	const result = validateAnswer(history.path[0].question.control, '14 days');
+	assert.equal(commitAnswer(history, answer(result.value)), true);
+	const ready = await check(history,map);
+	assert.equal(ready.mapping.wording, 'Keep the shared link active for 14 days.');
+	assert.deepEqual(activeDecisions(history), [{question:'How many days?',answer:'14 days'}]);
+	assert.equal(history.wording, source);
+	assert.deepEqual(restoreClarification(history), history);
+	const revised = newHistory('Check the link.');
+	revised.orphaned.push({steps:history.path, at:new Date().toISOString()});
+	assert.deepEqual(restoreClarification(revised), revised);
+	assert.deepEqual(activeDecisions(revised), []);
+});
+
+test('explicit alternatives use one multi-select question with application-owned Other validation', async () => {
+	const history = newHistory('Send status updates via one or more of: email, text messages, and in-app notifications.');
+	const map = async (wording, _, id) => parsed(wording,id);
+	assert.equal((await check(history,map)).status, 'questions');
+	const {control} = history.path[0].question;
+	assert.equal(control.kind, 'choice');
+	assert.equal(control.multiple, true);
+	const response = validateAnswer(control, {selected:['0','1'],other:'Email'});
+	assert.match(response.alert, /discarded/u);
+	commitAnswer(history, answer(response.value));
+	assert.equal((await check(history,map)).mapping.wording, 'Send status updates via email, text messages.');
+});
+
+test('Other can replace an explicit conflict with the user’s instruction', async () => {
+	const history = newHistory('Prepare the release notes. Include screenshots. Exclude screenshots. Publish the notes.');
+	const map = async (wording, _, id) => parsed(wording, id);
+	assert.equal((await check(history, map)).status, 'questions');
+	const response = validateAnswer(history.path[0].question.control, {selected:[], other:'Include one diagram instead'});
+	commitAnswer(history, answer(response.value));
+	assert.equal((await check(history, map)).mapping.wording, 'Prepare the release notes. Include one diagram instead. Publish the notes.');
+});
+
+test('an explicit missing file gets a native selection even when the parser omits a question', async () => {
+	const history = newHistory('Please update the affected file.');
+	const map = async (wording, _, id) => parsed(wording, id);
+	assert.equal((await check(history, map)).status, 'questions');
+	const selected = {uri:'file:///workspace/review.txt', label:'review.txt'};
+	const response = validateAnswer(history.path[0].question.control, [selected.uri], [selected]);
+	assert.equal(response.ok, true);
+	commitAnswer(history, answer(response.value));
+	assert.equal((await check(history, map)).mapping.wording, 'Please update review.txt.');
+});
+
+test('go back five questions, preserve equivalent answers, and archive only a changed suffix after reopening', async t => {
+	const seen = [];
+	const map = async (wording, _, id) => {
+		seen.push(wording);
+		const answers = wording.split('\n\n').slice(1);
+		return parsed(wording,id, answers.length < 5 ? [`Which detail applies to slot ${answers.length + 1}?`] : []);
+	};
+	const s = harness(t,map);
+	await until(() => s.state()?.status === 'questions','initial question');
+	for (let index = 0; index < 4; index++) {
+		s.respond(`old-answer-${index + 1}`);
+		await until(() => s.state()?.position === index + 1 && s.state().status === 'questions','next question');
+	}
+	const before = s.flow.exportCheckpoint();
+	s.move(0);
+	s.respond(' old-answer-1  ');
+	assert.equal(s.state().position, 1);
+	s.move(4);
+	assert.deepEqual(s.flow.exportCheckpoint().clarifications, before.clarifications);
+	s.move(0);
+	const restored = harness(t,map,s.flow.exportCheckpoint());
+	assert.equal(restored.state().position, 0);
+	restored.accept('resume-clarification');
+	await until(() => restored.state()?.status === 'questions','restore clarification');
+	assert.equal(restored.state().position, 0);
+	restored.respond('new-answer-1');
+	await until(() => restored.state()?.status === 'questions' && restored.state().position === 1,'replacement question');
+	assert.match(seen.at(-1), /new-answer-1/u);
+	assert.doesNotMatch(seen.at(-1), /old-answer/u);
+	assert.deepEqual(restored.state().decisions.map(entry => entry.answer), ['new-answer-1']);
+	const stored = restored.flow.exportCheckpoint().clarifications[0].history;
+	assert.equal(stored.path.length, 2);
+	assert.deepEqual(stored.orphaned[0].steps.slice(0,3).map(step => step.response.value), ['old-answer-2','old-answer-3','old-answer-4']);
+	assert.equal('orphaned' in restored.state(), false);
+});
+
+test('skips affect the candidate pool and seven committed slots afford no eighth question', async () => {
+	const history = newHistory('Update the export for the finance project.');
+	const questions = Array.from({length:8},(_, i) => `Which condition applies to output ${i + 1}?`);
+	const map = async (wording,_,id) => parsed(wording,id,questions);
+	for (let index = 0; index < 7; index++) {
+		const result = await check(history,map);
+		assert.equal(result.status, 'questions');
+		assert.equal(history.path.at(-1).question.prompt, questions[index]);
+		commitAnswer(history, {kind:'skipped'});
+	}
+	assert.equal((await check(history,map)).status, 'blocked');
+	assert.equal(history.path.length, 7);
+	assert.equal(history.terminal, true);
+	assert.deepEqual(activeDecisions(history), []);
+});
+
+test('only incoherent recovery is capped at three, and the seventh answer can still map', async () => {
+	const recovery = newHistory('Could you please fix that thing from before?');
+	const unclear = async (wording,_,id) => ({...parsed(wording,id), targets:['that', 'thing', 'from', 'before', 'same']});
+	for (let index = 0; index < 3; index++) {
+		assert.equal((await check(recovery,unclear)).total,3);
+		commitAnswer(recovery,answer(`Still unclear ${index}.`));
+	}
+	assert.equal((await check(recovery,unclear)).status, 'blocked');
+	const history = newHistory('Apply the agreed changes to the billing project.');
+	const map = async (wording,_,id) => {
+		const i = wording.split('\n\n').length;
+		return parsed(wording,id,i <= 7 ? [`Which target applies to action ${i}?`] : []);
+	};
+	for (let index = 0; index < 7; index++) {
+		assert.equal((await check(history,map)).status,'questions');
+		commitAnswer(history, answer(`Target number ${index + 1}`));
+	}
+	assert.equal((await check(history,map)).status,'ready');
+	assert.equal(activeDecisions(history).length,7);
+});
+
+test('a concrete target can resolve vague recovery before the three-attempt cap', async () => {
+	const history = newHistory('Could you please fix that thing from before?');
+	const prompt = 'Which file or component is the target?';
+	const parse = async (wording, _, id) => ({
+		...parsed(wording, id, [prompt]),
+		targets: wording.includes('settings.json') ? ['that', 'settings.json'] : ['that thing', 'from', 'before'],
+		graph: {nodes:[], relations:[], questions:[{id:'q', question:prompt, quotes:['that thing'], range:{start:21,end:31}}]},
+	});
+	assert.equal((await check(history, parse)).total, 3);
+	commitAnswer(history, answer('Update the export settings in settings.json.'));
+	assert.equal((await check(history, parse)).status, 'ready');
+});
