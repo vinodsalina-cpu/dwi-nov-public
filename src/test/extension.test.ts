@@ -15,11 +15,53 @@ suite('Dwi Nov extension', () => {
 			),
 			['dwiNov'],
 		);
+		assert.ok(extension.packageJSON.contributes.views.dwiNov.some((view: {id: string}) => view.id === 'dwi.projectContext'));
 
 		const commands = await vscode.commands.getCommands(true);
 		assert.ok(commands.includes('dwiNov.open'), 'Open command should be registered');
+		assert.ok(commands.includes('dwiNov.contextSources'), 'Context Sources should be registered');
 
 		await vscode.commands.executeCommand('dwiNov.open');
 		await vscode.commands.executeCommand('workbench.view.extension.dwiNov');
+	});
+
+	test('runs packaged ModernBERT, maps the edited wording and releases only after confirmation', async function () {
+		this.timeout(120_000);
+		type Api = ReturnType<typeof import('../extension').activate>;
+		const api = await vscode.extensions.getExtension<Api>('dwi-nov.dwi-nov')!.activate();
+		const source = 'Updatethe formatter.', proposed = 'Update the formatter.';
+		const stamp = () => { const {version, revision} = api.getSnapshot(); return {version, revision}; };
+		const wait = async (done: () => boolean) => {
+			const deadline = Date.now() + 100_000;
+			while (!done()) {
+				assert.ok(Date.now() < deadline, api.getSnapshot().notice ?? 'ModernBERT timed out');
+				await new Promise(resolve => setTimeout(resolve, 25));
+			}
+		};
+		try {
+			api.dispatch({...stamp(), type: 'edit', text: source});
+			api.dispatch({...stamp(), type: 'review'});
+			for (const flag of api.getSnapshot().flags) api.dispatch({...stamp(), type: 'keep', start: flag.start, scope: 'occurrence'});
+			assert.equal(api.dispatch({...stamp(), type: 'rewrite'}).status, 'accepted');
+			await wait(() => api.getSnapshot().rewrite?.review.status === 'ready' || !!api.getSnapshot().notice && !api.getSnapshot().rewrite && api.getSnapshot().phase !== 'rewriting');
+			const proposal = api.getSnapshot().rewrite;
+			assert.equal(proposal?.proposed, proposed, api.getSnapshot().notice);
+			const proposalId = proposal!.id;
+			const wording = 'Test the formatter.';
+			api.dispatch({...stamp(), type: 'check-mapping', proposalId, wording});
+			await wait(() => api.getSnapshot().mapping?.status !== 'checking');
+			const mapping = api.getSnapshot().mapping;
+			assert.ok(mapping && 'frame' in mapping, JSON.stringify(mapping));
+			assert.ok(mapping.frame.evidence.length && mapping.frame.evidence.every(quote => wording.includes(quote)));
+			const frame = {...mapping.frame, scope: ['developer supplied scope']};
+			assert.equal(api.dispatch({...stamp(), type: 'save-mapping', proposalId, frameId: frame.id, editVersion: 0, frame}).status, 'accepted');
+			assert.equal(api.readWorkerInput(api.getSnapshot().version), undefined);
+			api.dispatch({...stamp(), type: 'back-from-mapping', proposalId});
+			assert.equal(api.dispatch({...stamp(), type: 'confirm-rewrite', proposalId, wording: proposed}).status, 'accepted');
+			const input = api.readWorkerInput(api.getSnapshot().version)!;
+			assert.equal(input.wording, proposed);
+			assert.equal(input.approval.kind, 'proposal');
+			assert.deepEqual(input.changes, [{rangeOffset: 6, rangeLength: 0, text: ' '}]);
+		} finally { api.dispatch({...stamp(), type: 'restore'}); }
 	});
 });

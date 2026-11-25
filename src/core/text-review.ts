@@ -3,7 +3,12 @@ import type { TextChange } from './request-review';
 import { asciiWords, markovBaseline, score, type TextSpan } from './markov';
 
 export type Choice = TextSpan & { replacement: string; custom: boolean };
-export type TextIssue = TextSpan & { candidates: string[]; replacement?: string };
+export type TextIssue = TextSpan & {
+	candidates: string[];
+	candidateContextScores?: Record<string, number>;
+	replacement?: string;
+	minor?: true;
+};
 const asciiWord = /^[A-Za-z]+$/;
 
 export function parseWordReplacement(value: string) {
@@ -13,8 +18,15 @@ export function parseWordReplacement(value: string) {
 	return { word: asciiWord.test(first) ? first : undefined, multiple: boundary >= 0 };
 }
 
+export function isMinorCorrection(original: string, replacement: string) {
+	const before = original.toLowerCase(), after = replacement.toLowerCase();
+	// DWI also treats this common contraction shorthand as a minor correction.
+	if (before === 'dnt' && /^don['’]t$/.test(after)) return true;
+	return before.replace(/\p{P}/gu, '') === after.replace(/\p{P}/gu, '');
+}
+
 export function isWordReplacement(original: string, replacement: string) {
-	return !asciiWord.test(original) || asciiWord.test(replacement);
+	return !asciiWord.test(original) || asciiWord.test(replacement) || isMinorCorrection(original, replacement);
 }
 
 export function replacementCaseMismatch(original: string, replacement: string) {
@@ -115,8 +127,11 @@ export function textIssues(text: string, flags: readonly TextSpan[], findings: H
 						edit.replacement.length < prefix.length + suffix.length) continue;
 					replacement = edit.replacement.slice(prefix.length, edit.replacement.length - suffix.length);
 				} else continue;
-				if (replacement !== original && isWordReplacement(original, replacement) &&
-					!target.candidates.includes(replacement)) target.candidates.push(replacement);
+				if (replacement === original || !isWordReplacement(original, replacement)) continue;
+				if (!target.candidates.includes(replacement)) target.candidates.push(replacement);
+				if (edit.start === target.start && edit.end === target.end && edit.contextScore !== undefined) {
+					(target.candidateContextScores ??= Object.create(null))[replacement] = edit.contextScore;
+				}
 			}
 			if (!covered.length && target.candidates.length) issues.push(target);
 		}
@@ -131,6 +146,9 @@ export function textIssues(text: string, flags: readonly TextSpan[], findings: H
 		const chosen = choices.find(choice => choice.start === issue.start && choice.end === issue.end);
 		issue.replacement = chosen && (chosen.custom || issue.candidates.includes(chosen.replacement)) ?
 			chosen.replacement : flags.some(flag => flag.start === issue.start && flag.end === issue.end) ? undefined : issue.candidates[0];
+		if (issue.replacement !== undefined && isMinorCorrection(text.slice(issue.start, issue.end), issue.replacement)) {
+			issue.minor = true;
+		}
 	}
 	return issues.sort((a, b) => a.start - b.start || a.end - b.end);
 }

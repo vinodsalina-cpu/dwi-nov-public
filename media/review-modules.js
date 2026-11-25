@@ -76,6 +76,7 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 		if (page === 'draft' && focus) focusDraft();
 	}
 	$('focus-draft').addEventListener('click', () => page === 'draft' ? focusDraft() : send('panel-page',{page:'draft'}));
+	$('open-project-context').addEventListener('click', () => send('open-project-context'));
 	$('open-logs').addEventListener('click', () => send('panel-page',{page:'logs'}));
 	for (const button of ['open-settings','settings-back']) $(button).addEventListener('click', () => send('open-settings'));
 	function applySettings(next) {

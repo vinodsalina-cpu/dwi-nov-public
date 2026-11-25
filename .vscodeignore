@@ -10,3 +10,6 @@ out/test/**
 tsconfig.json
 *.vsix
 vendor/harper.js-3.3.0.tgz
+prototypes/**
+project-context/**
+out/project-context/test/**

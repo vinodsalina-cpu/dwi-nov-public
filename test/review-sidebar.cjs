@@ -5,24 +5,32 @@ const Module = require('node:module');
 const vm = require('node:vm');
 const { setTimeout: delay } = require('node:timers/promises');
 const { parseHTML } = require('linkedom');
+const { replaceAll } = require('./helpers/model-result.cjs');
 
 function activateExtension() {
-	let provider, editorModule, tree, changed, clipboard;
+	let provider, editorModule, contextMenuModule, tree, changed, clipboard;
 	const commands = new Map(), contexts = new Map(), config = new Map();
 	const search = {items: [], selection: undefined};
+	const parse = {pause:false, release:undefined, signal:undefined};
 	const storage = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dwi-review-logs-'));
 	const disposable = { dispose() {} };
 	const vscode = {
-		Uri: { joinPath: path.join },
+		Uri: { joinPath: (...parts) => path.join(...parts.map(x=>x.fsPath ?? x)) }, ViewColumn: {Active: -1},
 		window: { registerWebviewViewProvider(_id, value) { provider = value; return disposable; },
 			registerTreeDataProvider(_id,value) { tree = value; return disposable; }, showWarningMessage(message) { throw Error(message); },
-			async showQuickPick(items) { search.items = items; return items.find(item => item.label === search.selection); } },
+			async showQuickPick(items) {
+				search.items = items;
+				const label = Array.isArray(search.selection) ? search.selection.shift() : search.selection;
+				return items.find(item => (item.label ?? item) === label);
+			},
+			async showInputBox() { return search.input; } },
 		workspace: {getConfiguration: () => ({ get: (key, fallback) => config.get(key) ?? fallback,
 			update: async (key,value) => { config.set(key,value); changed?.({affectsConfiguration:()=>true}); } }),
 			onDidChangeConfiguration(fn) { changed=fn; return disposable; } },
 		env: {clipboard:{writeText: async text => { clipboard = text; }}}, ConfigurationTarget: {Global:1},
 		TreeItem: class { constructor(label,collapsibleState) { Object.assign(this,{label,collapsibleState}); } },
 		TreeItemCollapsibleState: {Expanded:2,Collapsed:1,None:0},
+		QuickPickItemKind: {Separator:-1},
 		commands: { registerCommand(id,fn) { commands.set(id,fn); return disposable; },
 			async executeCommand(id,...args) { if (id==='setContext') contexts.set(...args); else return commands.get(id)?.(...args); } },
 	};
@@ -32,32 +40,44 @@ function activateExtension() {
 		host.filename = filename;
 		host.paths = module.paths;
 		const load = host.require.bind(host);
-		host.require = name => name === 'vscode' ? vscode : name === './review-editor' ? editorModule : load(name);
+		host.require = name => {
+			if (name === 'vscode') return vscode;
+			if (name === './review-editor') return editorModule;
+			if (name === './context-source-menu') return contextMenuModule;
+			return load(name);
+		};
 		host._compile(fs.readFileSync(filename, 'utf8'), filename);
 		return host.exports;
 	}
 	editorModule = loadExtensionModule('../out/review-editor');
+	contextMenuModule = loadExtensionModule('../out/context-source-menu');
 	const extension = loadExtensionModule('../out/extension');
 	const subscriptions = [];
-	const worker = extension.activate({ extensionUri: path.resolve(__dirname, '..'), globalStorageUri:{fsPath:storage}, subscriptions });
-	return { provider, worker, tree, config, contexts, commands, storage, search, get clipboard() {return clipboard;},
+	const worker = extension.activateReview({ extensionUri: {fsPath:path.resolve(__dirname, '..')}, globalStorageUri:{fsPath:storage}, subscriptions },
+		{...require('../out/core/review-workflow').localServices, async mapPrompt(wording, signal, id) {
+			if (parse.pause) { parse.signal = signal; await new Promise(resolve => {parse.release = resolve;}); }
+			return require('../out/core/prompt-mapping').readPromptMapping({root_intent: 'OTHER', task_intents: ['OTHER'],
+				actions: [wording], scope: [], constraints: [], evidence: [wording], unresolved: parse.questions ?? [], needs_context: !!parse.questions?.length}, wording, id, 'parser');
+		}});
+	return { provider, worker, tree, parse, config, contexts, commands, storage, search, get clipboard() {return clipboard;},
 		async dispose() { for (const item of subscriptions) item.dispose(); await extension.deactivate(); fs.rmSync(storage,{recursive:true,force:true}); } };
 }
 
 // The extension and webview run their actual message handlers. Only VS Code IPC and browser layout are substituted.
-function sidebar(provider, savedState) {
-	let hostReceive, dispose, state = savedState, snapshot;
-	const incoming = [], outgoing = [], delivered = [];
-	const webview = {
-		cspSource: 'test-host',
-		asWebviewUri: uri => uri,
-		onDidReceiveMessage(handler) { hostReceive = handler; return { dispose() { hostReceive = undefined; } }; },
-		postMessage(message) { incoming.push(structuredClone(message)); return Promise.resolve(true); },
-	};
-	provider.resolveWebviewView({
-		webview,
-		onDidDispose(handler) { dispose = handler; return { dispose() {} }; },
-	});
+function mockView() {
+	let receive, close;
+	const incoming = [];
+	const webview = {cspSource:'test-host',asWebviewUri:uri=>uri,
+		onDidReceiveMessage(handler) {receive=handler;return {dispose(){receive=undefined;}};},
+		postMessage(message) {incoming.push(structuredClone(message));return Promise.resolve(true);}};
+	const view = {webview, reveal(){}, dispose(){close?.();}, onDidDispose(handler){close=handler;return {dispose(){}};}};
+	return {view,incoming,hostReceive:message=>receive(message),dispose:()=>view.dispose()};
+}
+function sidebar(provider, savedState, existing) {
+	let state=savedState, snapshot;
+	const shell=existing ?? mockView(), {incoming,hostReceive,dispose}=shell;
+	const outgoing=[],delivered=[], webview=shell.view.webview;
+	if (!existing) provider.resolveWebviewView(shell.view);
 	const { window, document } = parseHTML(webview.html);
 	const proto = window.HTMLElement.prototype;
 	const rect = { left: 0, right: 100, top: 0, bottom: 18, width: 100, height: 18 };
@@ -139,13 +159,15 @@ module.exports = async function verifySidebar() {
 	const source = '😀 She go to the store. Check the speling. Please keep blorfwzz qxwzzjkk here.';
 	const edited = '  Human confirmed wording.\n';
 	let projected;
+	let modelWording = 'Suggested wording.';
 	const originalFetch = global.fetch;
 	let rewrites = 0;
 	global.fetch = async (url, options) => {
 		if (String(url) !== 'http://127.0.0.1:11434/api/chat') return originalFetch(url, options);
 		rewrites++;
-		assert.equal(JSON.parse(options.body).messages.at(-1).content, projected);
-		return Response.json({ done: true, done_reason: 'stop', message: { content: 'Suggested wording.' } });
+		const request = JSON.parse(JSON.parse(options.body).messages.at(-1).content);
+		assert.equal(request.source.text, projected);
+		return Response.json({ done: true, done_reason: 'stop', message: { content: JSON.stringify(replaceAll(request, modelWording)) } });
 	};
 	try {
 		await ensure(() => panel.snapshot?.phase === 'draft', 'initial sync');
@@ -163,6 +185,12 @@ module.exports = async function verifySidebar() {
 		await ensure(() => panel.snapshot.entryStatus === 'noise', 'repetitive filler with enough words');
 		assert.equal(panel.el('review').disabled, true);
 		assert.equal(panel.el('request').ownerDocument.getElementById('result-pane'), null);
+		click('open-project-context');
+		await ensure(() => extension.contexts.get('dwiNov.projectContextOpen'), 'Project Context rail navigation');
+		await extension.commands.get('dwiNov.returnToDraft')();
+		panel.flush();
+		assert.equal(extension.contexts.get('dwiNov.projectContextOpen'), false);
+		assert.equal(panel.el('request').value, 'aaa bbb ccc ddd eee');
 		// Real extension registration, settings navigation, detector, archive and webview messages share one session.
 		const dbFile = path.join(extension.storage,'review-logs.sqlite');
 		assert.equal(fs.existsSync(dbFile),false,'disabled logging leaves no archive');
@@ -206,9 +234,134 @@ module.exports = async function verifySidebar() {
 		await ensure(() => panel.snapshot.canNext, 'five words and fifteen characters');
 		click('review');
 		await ensure(() => panel.snapshot.batch?.status === 'ready' && !panel.el('step-2').hidden, 'clean input reaches step 2');
-		assert.equal(panel.el('rewrite').disabled, false);
+		assert.equal(panel.el('review').disabled, false);
+		assert.deepEqual([...panel.el('review').parentElement.querySelectorAll('button')].filter(b => !b.hidden).map(b => b.textContent), ['Next']);
+		click('review');
+		await ensure(() => panel.snapshot.rewrite?.review.status === 'ready', 'exact reviewed wording reaches Block 3');
+		extension.parse.pause = true;
+		click('check-mapping');
+		await ensure(() => panel.snapshot.mapping?.status === 'checking', 'pending model check');
+		const checking = panel;
+		await until([panel,checking], () => checking.el('message').textContent.includes('Checking'), 'loading view');
+		checking.el('mapping-back').click();
+		await until([panel,checking], () => !panel.snapshot.mapping, 'Back to revise during inference');
+		assert.equal(extension.parse.signal.aborted, true);
+		extension.parse.release(); extension.parse.pause = false;
+		await delay(0); assert.equal(worker.getSnapshot().mapping, undefined);
+		assert.equal(panel.el('rewrite-text').value, 'I do it my way.');
+		click('check-mapping');
+		await ensure(() => panel.snapshot.mapping?.status === 'mapped', 'editable mapping');
+		const rule = panel;
+		const ruleReady = (fn,label) => until([panel,rule],fn,label);
+		await ruleReady(() => rule.el('summary').textContent.includes('I do it my way.'),'validated summary in editor');
+		assert.equal(rule.el('original').textContent,'I do it my way.');
+		assert.ok(!rule.el('details').open);
+		assert.deepEqual([...rule.el('summary').querySelectorAll('h3')].map(h=>h.textContent),['Objective']);
+		rule.el('details').open = true;
+		const form = rule.el('fields');
+		const fields = title => [...form.querySelectorAll('fieldset')].find(field => field.querySelector('legend').textContent === title);
+		for (const label of ['Targets','Scope','Conditions','Exceptions','Constraints','Quantities','Comparators','Literals','Unresolved points','Supporting quotes']) assert.ok(fields(label),label);
+		function enter(input,value) { input.value=value;input.dispatchEvent(new input.ownerDocument.defaultView.Event('input',{bubbles:true})); }
+		fields('Exceptions').querySelector('button').click();enter(fields('Exceptions').querySelector('textarea'),'except automated tests');
+		fields('Scope').querySelector('button').click();
+		enter(fields('Scope').querySelector('textarea'),'Only the developer-selected file');
+		const quote=fields('Supporting quotes').querySelector('textarea');
+		enter(quote,'invented quote'); rule.el('save').click();
+		await ruleReady(()=>rule.el('message').textContent.includes('exact quote'),'unquoted evidence rejected');
+		assert.equal(fields('Scope').querySelector('textarea').value,'Only the developer-selected file');
+		enter(quote,'my way'); rule.el('save').click();
+		await ruleReady(() => panel.snapshot.mapping?.editVersion === 1,'edited mapping saved');
+		assert.deepEqual(panel.snapshot.mapping.frame.scope,['Only the developer-selected file']);
+		assert.deepEqual(panel.snapshot.mapping.frame.exceptions,['except automated tests']);
+		assert.deepEqual(panel.snapshot.mapping.parsed.scope,[]);
+		assert.equal(worker.readWorkerInput(panel.snapshot.version),undefined);
+		assert.ok(rule.el('summary').textContent.includes('except automated tests'));
+		rule.el('mapping-back').click(); await ruleReady(() => !panel.snapshot.mapping, 'return to wording');
+		click('check-mapping');
+		await ensure(() => panel.snapshot.mapping?.editVersion === 1, 'saved mapping restored for same wording');
+		click('mapping-back'); await ensure(() => !panel.snapshot.mapping, 'back from saved frame');
 		click('restore');
 		await ensure(() => panel.snapshot.phase === 'draft', 'restore to input');
+		const brief = 'Export invoices for the billing team.\nCompleted:\n- Invoice API\nDeferred:\n- PDF export\nQueued:\n- Test CSV quotes';
+		panel.type(brief); await ensure(() => panel.snapshot.canNext, 'structured brief ready');
+		click('review'); await ensure(() => panel.snapshot.batch?.status === 'ready', 'structured brief reviewed');
+		click('review'); await ensure(() => panel.snapshot.rewrite?.review.status === 'ready', 'tree input ready');
+		assert.ok(panel.el('tools').hidden && !panel.el('tree-input').hidden && panel.el('tree-mappings').hidden);
+		const checkInputActions = hidden => {
+			for (const id of ['rewrite-input','input-history']) assert.equal(panel.el(id).hidden, hidden, id);
+		};
+		checkInputActions(false);
+		click('input-node'); checkInputActions(true);
+		click('input-node'); checkInputActions(false);
+		click('mappings-node');
+		await ensure(() => panel.snapshot.mapping?.status === 'mapped', 'inline mapping complete');
+		assert.ok(panel.el('tree-input').hidden && !panel.el('tree-mappings').hidden);
+		checkInputActions(true);
+		assert.equal(panel.el('step-3').getAttribute('aria-current'), 'step');
+		click('node-completed');
+		const mappingNodes = panel.el('mapping-nodes');
+		assert.ok(mappingNodes.textContent.includes('PDF export'));
+		const action = label => [...mappingNodes.querySelectorAll('button')].find(b => b.textContent === label);
+		action('Edit').click();
+		const queue = mappingNodes.querySelector('textarea[aria-label="Queued"]');
+		enter(queue,'Test CSV quotes\nCheck filters'); action('Done').click();
+		await ensure(() => panel.snapshot.mapping?.editVersion === 1, 'work state edits saved');
+		assert.deepEqual(panel.snapshot.mapping.frame.reviewFields.queued,['Test CSV quotes','Check filters']);
+		assert.equal(worker.readWorkerInput(panel.snapshot.version),undefined);
+		click('node-objective'); assert.equal(panel.el('node-completed').getAttribute('aria-expanded'),'false');
+		click('input-node'); checkInputActions(false);
+		click('input-history'); assert.ok(!panel.el('input-versions').hidden);
+		assert.ok(panel.el('input-versions').textContent.includes(brief)); click('input-history');
+
+		click('check-mapping');
+		await ensure(() => !panel.el('mapping-review').hidden, 'open preview of edited mapping');
+		const preview = panel;
+		await until([panel,preview], () => preview.el('summary').textContent.includes('Check filters'),'preview uses edited work state');
+		preview.el('mapping-back').click(); await until([panel,preview], () => !panel.snapshot.mapping,'return from preview');
+		click('restore'); await ensure(() => panel.snapshot.phase === 'draft','blank draft after mapping');
+		extension.parse.questions = ['Which registry?', 'Which release channel?'];
+		panel.type('Publish the package after approval.');
+		await ensure(() => panel.snapshot.canNext, 'clarification flow source ready');
+		click('review'); await ensure(() => panel.snapshot.batch?.status === 'ready','review clarifying request');
+		click('review'); await ensure(() => panel.snapshot.rewrite?.review.status === 'ready','clarifying request reaches Step 3');
+		click('check-mapping'); await ensure(() => panel.snapshot.mapping?.status === 'needs-revision','questions available');
+		const qa = panel;
+		const qaReady = (f, label) => until([panel,qa], f, label);
+		await qaReady(() => !qa.el('clarify').hidden && qa.el('question').textContent === 'Which registry?', 'first question');
+		assert.ok(qa.el('copy-prompt').hidden);
+		const submit = text => {enter(qa.el('answer'),text); qa.fire('clarify','submit');};
+		submit('Internal registry');
+		await qaReady(() => qa.el('question').textContent === 'Which release channel?', 'second question');
+		submit('Stable');
+		await qaReady(() => !qa.el('final-view').hidden,'final prompt after both answers');
+		assert.ok(qa.el('original').textContent.includes('Internal registry'));
+		assert.ok(qa.el('original').textContent.includes('Stable'));
+		qa.el('copy-prompt').click();
+		await qaReady(() => extension.clipboard === qa.el('original').textContent,'copy exactly the preview');
+		const reviewedWording = extension.clipboard;
+		extension.search.selection = 'Working Memory';
+		extension.search.input = 'Retain the existing support window.';
+		await extension.commands.get('dwiNov.contextSources')();
+		await qaReady(() => qa.el('original').textContent.includes('Retain the existing support window.'), 'local context in preview');
+		extension.search.selection = 'MCP';
+		extension.search.input = 'Release reference';
+		await extension.commands.get('dwiNov.contextSources')();
+		qa.flush();
+		assert.equal(qa.el('original').textContent, reviewedWording +
+			'\n\nRelevant Context\n\n[Working Memory] Developer note\nRetain the existing support window.');
+		qa.el('copy-prompt').click();
+		await qaReady(() => extension.clipboard === qa.el('original').textContent, 'copy the reviewed prompt with context');
+		for (const name of ['Developer note', 'Release reference']) {
+			extension.search.selection = [name, 'Remove source'];
+			await extension.commands.get('dwiNov.contextSources')();
+		}
+		await qaReady(() => qa.el('original').textContent === reviewedWording, 'restore the preview after source removal');
+		assert.equal(worker.readWorkerInput(panel.snapshot.version),undefined);
+		qa.el('mapping-back').click(); await qaReady(() => !panel.snapshot.mapping,'back after answers');
+		click('check-mapping'); await ensure(() => panel.snapshot.mapping?.answers?.length === 2,'same wording retains answers');
+		click('mapping-back'); await ensure(() => !panel.snapshot.mapping,'return to Step 3');
+		click('restore'); await ensure(() => panel.snapshot.phase === 'draft','new source clears answers');
+		delete extension.parse.questions;
 		const replacementSource = 'Please review teh existing changes today.';
 		const replaceWord = (word, value) => {
 			panel.el('source').querySelector(`[data-original="${word}"]`).click();
@@ -243,31 +396,84 @@ module.exports = async function verifySidebar() {
 		assert(extra.defaultPrevented, 'typing after the clipped word is rejected');
 		panel.fire('correction', 'submit');
 		await ensure(() => unresolved().join(' ') === 'mmmm', 'clipped replacement retains one unresolved word');
-		assert(panel.el('rewrite').disabled);
+		assert(panel.el('review').disabled);
 		assert.equal(panel.snapshot.text, 'Please review mmmm existing changes today.');
 		assert.equal(panel.el('source').querySelector('[data-display="mm mm"]'), null);
 		const repeated = panel.snapshot;
 		assert.equal(worker.dispatch({type: 'rewrite-reviewed', version: repeated.version, revision: repeated.revision}).status, 'blocked');
 		assert.deepEqual(worker.readReplacementAttempts().map(item => item.kind), ['multiple-words']);
 		replaceWord('mmmm', 'The');
-		await ensure(() => panel.snapshot.batch?.status === 'ready' && !panel.el('rewrite').disabled, 'valid correction clears repetition gate');
+		await ensure(() => panel.snapshot.batch?.status === 'ready' && !panel.el('review').disabled, 'valid correction clears repetition gate');
 		assert.equal(panel.snapshot.text, 'Please review The existing changes today.');
 		assert.deepEqual(worker.readReplacementAttempts().map(item => item.kind), ['multiple-words', 'casing-mismatch']);
 		click('undo');
 		await ensure(() => unresolved().join(' ') === 'mmmm', 'undo restores repeated word');
 		click('redo');
-		await ensure(() => panel.snapshot.batch?.status === 'ready' && !panel.el('rewrite').disabled, 'redo restores valid replacement');
+		await ensure(() => panel.snapshot.batch?.status === 'ready' && !panel.el('review').disabled, 'redo restores valid replacement');
 		click('restore');
 		await ensure(() => panel.snapshot.phase === 'draft', 'restore after one-word replacement review');
-		for (const [sentence, suggestion] of [
+		const minorDraft = 'please dont run teh tests today.';
+		const annotation = word => panel.el('source').querySelector(`[data-original="${word}"]`);
+		panel.type(minorDraft);
+		await ensure(() => panel.snapshot.canNext, 'minor correction draft');
+		click('review');
+		await ensure(() => panel.snapshot.batch?.status === 'ready', 'minor correction review');
+		assert.equal(panel.snapshot.input, minorDraft);
+		for (const [original, correction] of [['please', 'Please'], ['dont', "don't"]]) {
+			assert.ok(annotation(original).classList.contains('minor-correction'), original);
+			assert.equal(annotation(original).querySelector('.candidate').dataset.display, correction);
+		}
+		assert.ok(!annotation('teh').classList.contains('minor-correction'));
+		annotation('please').click();
+		click('apply-candidate');
+		await ensure(() => panel.snapshot.text.startsWith('Please') && panel.snapshot.batch?.status === 'ready', 'apply casing to the draft');
+		assert.equal(panel.snapshot.input, minorDraft, 'keep the submitted Block 1 wording');
+		annotation('dont').click();
+		click('keep-once');
+		await ensure(() => panel.snapshot.batch?.status === 'ready' && !annotation('dont'), 'keep original contraction spelling');
+		assert.equal(panel.snapshot.text, 'Please dont run teh tests today.');
+		click('restore');
+		await ensure(() => panel.snapshot.phase === 'draft', 'restore after minor corrections');
+
+		panel.type('We dnt need to change the test.');
+		await ensure(() => panel.snapshot.canNext, 'abbreviated contraction input');
+		click('review');
+		await ensure(() => panel.snapshot.batch?.status === 'ready', 'abbreviated contraction review');
+		annotation('dnt').click();
+		const contraction = [...panel.el('suggestions').children].find(button => button.textContent === "don't");
+		assert.ok(contraction);
+		contraction.click();
+		await ensure(() => annotation('dnt')?.classList.contains('minor-correction'), 'selected contraction switches to blue');
+		click('apply-candidate');
+		await ensure(() => panel.snapshot.text === "We don't need to change the test." && panel.snapshot.batch?.status === 'ready', 'apply selected contraction');
+		click('restore');
+		await ensure(() => panel.snapshot.phase === 'draft', 'restore after abbreviated contraction');
+		for (const [sentence, suggestion, closeMatch] of [
 			['We ate luch at noon.', 'lunch'],
 			['Good luch with the exam.', 'luck'],
+			['We had to count on luch.', 'lunch', 'luck'],
 		]) {
 			panel.type(sentence);
 			await ensure(() => panel.snapshot.canNext, 'context spelling input');
 			click('review');
 			await ensure(() => panel.snapshot.batch?.status === 'ready', 'context spelling review');
-			assert.equal(panel.el('source').querySelector('[data-original="luch"] .candidate')?.dataset.display, suggestion);
+			assert.equal(annotation('luch').querySelector('.candidate').dataset.display, suggestion);
+			annotation('luch').click();
+			const buttons = () => [...panel.el('suggestions').children];
+			const candidate = word => buttons().find(button => button.textContent === word);
+			const emphasis = word => Number.parseFloat(candidate(word).style.getPropertyValue('--candidate-emphasis'));
+			assert.equal(emphasis(suggestion), 100);
+			assert.ok(emphasis('lush') < 30);
+			if (closeMatch) {
+				assert.deepEqual(buttons().map(button => button.textContent), ['lunch', 'lush', closeMatch]);
+				const closeEmphasis = emphasis(closeMatch);
+				assert.ok(closeEmphasis > 65);
+				candidate(closeMatch).click();
+				await ensure(() => annotation('luch')?.querySelector('.candidate')?.dataset.display === closeMatch, 'choose another strong context match');
+				assert.equal(candidate(closeMatch).getAttribute('aria-pressed'), 'true');
+				assert.equal(emphasis(closeMatch), closeEmphasis);
+				assert.equal(emphasis(suggestion), 100);
+			}
 			click('restore');
 			await ensure(() => panel.snapshot.phase === 'draft', 'restore after context spelling review');
 		}
@@ -279,7 +485,7 @@ module.exports = async function verifySidebar() {
 		assert.equal(panel.el('source').textContent, source);
 		assert.equal(panel.el('step-2').getAttribute('aria-current'), 'step');
 		assert.deepEqual(unresolved(), ['blorfwzz', 'qxwzzjkk']);
-		assert.equal(panel.el('rewrite').disabled, true);
+		assert.equal(panel.el('review').disabled, true);
 		const ids = panel.snapshot.stepIds;
 		assert.equal(new Set(ids).size,3);
 		assert.equal(panel.el('info-step').textContent,'2 · Suggested edits');
@@ -341,19 +547,27 @@ module.exports = async function verifySidebar() {
 		await ensure(() => unresolved().join(' ') === 'qxwzzjkk', 'first Markov approval');
 		click('warning');
 		click('keep-once');
-		await ensure(() => panel.snapshot.batch?.status === 'ready' && !panel.el('rewrite').disabled, 'unblocked rewrite');
+		await ensure(() => panel.snapshot.batch?.status === 'ready' && !panel.el('review').disabled, 'unblocked rewrite');
 		projected = require('../out/core/text-review').projectText(source, panel.snapshot.batch.issues).text;
 		assert.match(projected, /spelling/);
-		click('rewrite');
+		click('review'); await ensure(() => panel.snapshot.rewrite?.review.status === 'ready', 'reviewed wording in Step 3');
+		panel.el('rewrite-input').click();
 		panel.outgoing.push(structuredClone(panel.outgoing[0]));
-		await ensure(() => panel.snapshot.phase === 'proposal', 'inline rewrite');
+		await ensure(() => panel.snapshot.phase === 'proposal' && panel.snapshot.rewrite.proposed === modelWording && panel.snapshot.rewrite.review.status === 'ready', 'checked inline rewrite');
+		assert.equal(panel.el('input-read').textContent, 'Suggested wording.');
+		assert.ok(panel.el('tools').hidden);
+		panel.fire('input-read','dblclick');
 		assert.equal(panel.el('rewrite-text').hidden, false);
 		assert.equal(panel.el('rewrite-text').value, 'Suggested wording.');
+		const stepActions = () => [...panel.el('check-mapping').parentElement.querySelectorAll('button')].filter(b => !b.hidden).map(b => b.textContent);
+		assert.deepEqual(stepActions(), ['Next']);
 		assert.equal(panel.el('request').ownerDocument.getElementById('rewrite-panel'), null);
 		panel.el('rewrite-text').value = edited;
 		panel.fire('rewrite-text','input');
+		assert.deepEqual(stepActions(), ['Next']);
 		click('undo'); assert.equal(panel.el('rewrite-text').value, 'Suggested wording.');
 		click('redo'); assert.equal(panel.el('rewrite-text').value, edited);
+		click('done-wording');
 		const parent = panel.snapshot.history.activeBranch;
 		const parentIds = panel.snapshot.stepIds;
 		const previousRows = panel.snapshot.history.branches.length;
@@ -384,17 +598,18 @@ module.exports = async function verifySidebar() {
 		assert.equal(panel.snapshot.text,variant); assert.equal(panel.el('step-3').hidden,true);
 		branchRow(panel,panel.snapshot.history.branches.find(item=>item.id===parent).title).querySelector('.branch-title').click();
 		await ensure(() => panel.snapshot.history.activeBranch === parent,'reopen archived steps');
-		assert.equal(panel.el('rewrite-text').value,edited); assert.equal(panel.el('rewrite-text').hidden,false);
+		assert.equal(panel.el('input-read').textContent,edited); assert.equal(panel.el('tree-input').hidden,false);
 		click('step-1'); assert.equal(panel.el('step-input').value,source,'old input is intact after losing the archive acknowledgement');
 		click('step-3');
 		assert.equal(rewrites,1);
 		assert.deepEqual(panel.snapshot.stepIds,parentIds);
-		const proposal = panel.snapshot;
-		assert.equal(worker.readWorkerInput(proposal.version), undefined);
-		assert.equal(worker.dispatch({type:'confirm-rewrite', version:proposal.version, revision:proposal.revision,
-			proposalId:proposal.rewrite.id, wording:edited}).status,'accepted');
-		await ensure(()=>panel.snapshot.phase==='confirmed','worker confirmation remains explicit');
-		assert.equal(worker.readWorkerInput(panel.snapshot.version).wording,edited);
+		click('check-mapping');
+		await ensure(() => panel.snapshot.mapping?.status === 'mapped', 'map the restored edited wording');
+		assert.equal(panel.snapshot.rewrite.checkedWording, edited);
+		assert.equal(worker.readWorkerInput(panel.snapshot.version), undefined);
+		click('mapping-back');
+		await ensure(() => !panel.snapshot.mapping, 'back to the edited draft');
+		assert.equal(panel.el('rewrite-text').value, edited);
 		// Discard the alternative, then exercise the shared input and conflict protocol from a fresh first step.
 		branchRow(panel,panel.snapshot.history.branches.find(item=>item.id===newBranch).title).querySelector('.branch-menu button').click();
 		await ensure(() => !panel.snapshot.history.branches.some(item=>item.id===newBranch),'discard variant');
@@ -481,6 +696,28 @@ module.exports = async function verifySidebar() {
 		assert.equal(panel.el('request').value, 'Delivered while hidden.');
 		assert.equal(panel.state.recoveredEdits.length, 0);
 		assert.equal(worker.getSnapshot().version, hiddenVersion);
+		// Native textareas normalize CRLF. Mapping still uses the exact proposal, including after undo.
+		modelWording = '  Suggested wording.\r\n';
+		for (const undoEdit of [false, true]) {
+			click('restore'); await ensure(() => panel.snapshot.phase === 'draft', 'fresh mapping flow');
+			panel.type('Please check this clear request now.');
+			await ensure(() => panel.snapshot.canNext, 'ready approval source');
+			click('review'); await ensure(() => panel.snapshot.batch?.status === 'ready', 'reviewed approval source');
+			projected = require('../out/core/text-review').projectText(panel.snapshot.text, panel.snapshot.batch.issues).text;
+			click('review'); await ensure(() => panel.snapshot.rewrite?.review.status === 'ready', 'reviewed wording in Step 3');
+			panel.el('rewrite-input').click(); await ensure(() => panel.snapshot.rewrite?.proposed === modelWording && panel.snapshot.rewrite.review.status === 'ready', 'checked exact proposal');
+			assert.equal(worker.readWorkerInput(panel.snapshot.version), undefined);
+			if (undoEdit) {
+				panel.el('rewrite-text').value = 'Temporary human wording.'; panel.fire('rewrite-text', 'input');
+				click('undo');
+				panel.el('rewrite-text').value = modelWording.replace(/\r\n/g, '\n'); // Browser normalization, not an edit.
+			}
+			click('check-mapping');
+			await ensure(() => panel.snapshot.mapping?.status === 'mapped', 'map exact proposal');
+			assert.equal(panel.snapshot.rewrite.checkedWording, modelWording);
+			assert.equal(worker.readWorkerInput(panel.snapshot.version), undefined);
+			click('mapping-back'); await ensure(() => !panel.snapshot.mapping, 'return to proposal');
+		}
 		assert.ok(observed.length > 0 && observed.every((value, i) => !i || value > observed[i - 1]));
 		console.log('PASS sidebar settings tree, compressed step logs, single-editor steps, draft restoration, concurrent edits and undo/redo');
 	} finally {

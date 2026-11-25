@@ -1,0 +1,735 @@
+{
+  "checkpoint": "7170e3e40b7cebc34b3c5f3cf43057b38f459d20db923432d3feb9855838e369",
+  "results": [
+    {
+      "text": "Run the formatter.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Run formatter"
+          ],
+          "requirements": [],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [],
+        "relations": 1,
+        "exactPreview": true
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Run formatter"
+          ],
+          "requirements": [],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [],
+        "relations": 1,
+        "exactPreview": true
+      }
+    },
+    {
+      "text": "Run the formatter on changed files.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Run form"
+          ],
+          "requirements": [],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [],
+        "relations": 1,
+        "exactPreview": true
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Run the formatter on changed files."
+          ],
+          "requirements": [],
+          "unresolved": []
+        },
+        "scope": [
+          "on changed files"
+        ],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [],
+        "relations": 1,
+        "exactPreview": true
+      }
+    },
+    {
+      "text": "Format changed files if tests pass, except for generated files.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Format",
+            "changed"
+          ],
+          "requirements": [
+            "if tests pass"
+          ],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [
+          "if tests pass"
+        ],
+        "exceptions": [],
+        "questions": [],
+        "relations": 2,
+        "exactPreview": true
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Format changed files"
+          ],
+          "requirements": [
+            "if tests pass",
+            "except for generated files"
+          ],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [
+          "if tests pass"
+        ],
+        "exceptions": [
+          "except for generated files"
+        ],
+        "questions": [],
+        "relations": 2,
+        "exactPreview": true
+      }
+    },
+    {
+      "text": "If tests pass, run the formatter on changed files, except for generated files.",
+      "before": {
+        "summary": {
+          "objective": [
+            "run form"
+          ],
+          "requirements": [
+            "If tests pass"
+          ],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [
+          "If tests pass"
+        ],
+        "exceptions": [],
+        "questions": [],
+        "relations": 2,
+        "exactPreview": true
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "If tests pass, run the formatter on changed files, except for generated files."
+          ],
+          "requirements": [],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [
+          "If tests pass"
+        ],
+        "exceptions": [
+          "except for generated files"
+        ],
+        "questions": [],
+        "relations": 2,
+        "exactPreview": true
+      }
+    },
+    {
+      "text": "Run the formatter on changed files if tests pass, except for generated files.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Run form"
+          ],
+          "requirements": [
+            "if tests pass"
+          ],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [
+          "if tests pass"
+        ],
+        "exceptions": [],
+        "questions": [],
+        "relations": 2,
+        "exactPreview": true
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Run the formatter on changed files"
+          ],
+          "requirements": [
+            "if tests pass",
+            "except for generated files"
+          ],
+          "unresolved": []
+        },
+        "scope": [
+          "on changed files"
+        ],
+        "conditions": [
+          "if tests pass"
+        ],
+        "exceptions": [
+          "except for generated files"
+        ],
+        "questions": [],
+        "relations": 3,
+        "exactPreview": true
+      }
+    },
+    {
+      "text": "Add CSV export to the billing page. Use the existing invoice API to export every page of results. Keep the current filters and column order.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Add, Use, export, and Keep — column, order, billing, invoice, API, results, current, filters"
+          ],
+          "requirements": [],
+          "unresolved": [
+            "Which file or component is the target?"
+          ]
+        },
+        "scope": [],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "Which file or component is the target?",
+            "evidence": [
+              "page"
+            ]
+          }
+        ],
+        "relations": 32,
+        "exactPreview": false
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Add CSV export to the billing page."
+          ],
+          "requirements": [
+            "Use the existing invoice API to export every page of results.",
+            "Keep the current filters and column order."
+          ],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [],
+        "relations": 8,
+        "exactPreview": true
+      }
+    },
+    {
+      "text": "Add CSV export to the billing page. Use the existing invoice API to export every page of results. Keep the current filters and column order.\n\nExclude archived invoices unless the user selects them. Let the user cancel a running export. If a page fails, retry it without duplicating rows.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Add, Use, export, Keep, Exclude, Let, cancel, retry, and duplic — invoice API, page, results, current, filters, column, order, invoices, billing"
+          ],
+          "requirements": [
+            "Exclude before export",
+            "Exclude before retry",
+            "Exclude before duplic",
+            "unless",
+            "Condition: selects",
+            "Except: archived"
+          ],
+          "unresolved": [
+            "Which file or component is the target?",
+            "Which condition must be satisfied?"
+          ]
+        },
+        "scope": [],
+        "conditions": [
+          "unless",
+          "selects"
+        ],
+        "exceptions": [
+          " archived"
+        ],
+        "questions": [
+          {
+            "text": "Which file or component is the target?",
+            "evidence": [
+              "page"
+            ]
+          },
+          {
+            "text": "Which file or component is the target?",
+            "evidence": [
+              "page"
+            ]
+          },
+          {
+            "text": "Which condition must be satisfied?",
+            "evidence": [
+              "selects"
+            ]
+          }
+        ],
+        "relations": 120,
+        "exactPreview": false
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Add CSV export to the billing page."
+          ],
+          "requirements": [
+            "Use the existing invoice API to export every page of results.",
+            "Keep the current filters and column order.",
+            "Exclude archived invoices unless the user selects them.",
+            "Let the user cancel a running export.",
+            "If a page fails, retry it without duplicating rows."
+          ],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [
+          "If a page fails"
+        ],
+        "exceptions": [
+          "unless the user selects them"
+        ],
+        "questions": [],
+        "relations": 12,
+        "exactPreview": true
+      }
+    },
+    {
+      "text": "Add CSV export to the billing page. Use the existing invoice API to export every page of results. Keep the current filters and column order.\n\nExclude archived invoices unless the user selects them. Let the user cancel a running export. If a page fails, retry it without duplicating rows.\n\nBefore release, verify a filtered export spans two pages and keeps column order. Verify cancellation stops the download and leaves the filters intact.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Add, Use, export, Keep, Exclude, cancel, retry, and Verify — invoice API, page, results, current filters, column order, invoices, rows, filtered, keeps, filters, billing, existing"
+          ],
+          "requirements": [
+            "Exclude before export",
+            "Targets: it",
+            "unless",
+            "Condition: selects",
+            "Condition: release",
+            "Except: archived"
+          ],
+          "unresolved": [
+            "Which file or component is the target?"
+          ]
+        },
+        "scope": [],
+        "conditions": [
+          "unless",
+          "selects",
+          "release"
+        ],
+        "exceptions": [
+          " archived"
+        ],
+        "questions": [
+          {
+            "text": "Which file or component is the target?",
+            "evidence": [
+              "invoice"
+            ]
+          },
+          {
+            "text": "Which file or component is the target?",
+            "evidence": [
+              "page"
+            ]
+          },
+          {
+            "text": "Which file or component is the target?",
+            "evidence": [
+              "user selects"
+            ]
+          },
+          {
+            "text": "Which file or component is the target?",
+            "evidence": [
+              "keeps colu"
+            ]
+          }
+        ],
+        "relations": 159,
+        "exactPreview": false
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Add CSV export to the billing page."
+          ],
+          "requirements": [
+            "Use the existing invoice API to export every page of results.",
+            "Keep the current filters and column order.",
+            "Exclude archived invoices unless the user selects them.",
+            "Let the user cancel a running export.",
+            "If a page fails, retry it without duplicating rows.",
+            "Before release, verify a filtered export spans two pages and keeps column order.",
+            "Verify cancellation stops the download and leaves the filters intact."
+          ],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [
+          "If a page fails",
+          "Before release"
+        ],
+        "exceptions": [
+          "unless the user selects them"
+        ],
+        "questions": [],
+        "relations": 18,
+        "exactPreview": true
+      }
+    },
+    {
+      "text": "Patch the affected component after approval.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Patch the affected component"
+          ],
+          "requirements": [
+            "after approval"
+          ],
+          "unresolved": [
+            "Which file or component is the target?"
+          ]
+        },
+        "scope": [],
+        "conditions": [
+          "after approval"
+        ],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "Which file or component is the target?",
+            "evidence": [
+              "affected component"
+            ]
+          }
+        ],
+        "relations": 2,
+        "exactPreview": false
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Patch the affected component"
+          ],
+          "requirements": [
+            "after approval"
+          ],
+          "unresolved": [
+            "Which file or component is the target?"
+          ]
+        },
+        "scope": [],
+        "conditions": [
+          "after approval"
+        ],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "Which file or component is the target?",
+            "evidence": [
+              "affected component"
+            ]
+          }
+        ],
+        "relations": 2,
+        "exactPreview": false
+      }
+    },
+    {
+      "text": "Update index.ts where appropriate.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Update index.ts"
+          ],
+          "requirements": [
+            "where appropriate"
+          ],
+          "unresolved": [
+            "What scope should this request cover?"
+          ]
+        },
+        "scope": [
+          "where appropriate"
+        ],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "What scope should this request cover?",
+            "evidence": [
+              "where appropriate"
+            ]
+          }
+        ],
+        "relations": 2,
+        "exactPreview": false
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Update index.ts"
+          ],
+          "requirements": [
+            "where appropriate"
+          ],
+          "unresolved": [
+            "What scope should this request cover?"
+          ]
+        },
+        "scope": [
+          "where appropriate"
+        ],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "What scope should this request cover?",
+            "evidence": [
+              "where appropriate"
+            ]
+          }
+        ],
+        "relations": 2,
+        "exactPreview": false
+      }
+    },
+    {
+      "text": "Run reconciler.ts when appropriate.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Run reconcil reconciler.ts"
+          ],
+          "requirements": [
+            "when appropriate",
+            "er.ts"
+          ],
+          "unresolved": [
+            "Which condition must be satisfied?"
+          ]
+        },
+        "scope": [],
+        "conditions": [
+          "when appropriate"
+        ],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "Which condition must be satisfied?",
+            "evidence": [
+              "appropriate"
+            ]
+          }
+        ],
+        "relations": 2,
+        "exactPreview": false
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Run reconciler.ts"
+          ],
+          "requirements": [
+            "when appropriate"
+          ],
+          "unresolved": [
+            "Which condition must be satisfied?"
+          ]
+        },
+        "scope": [],
+        "conditions": [
+          "when appropriate"
+        ],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "Which condition must be satisfied?",
+            "evidence": [
+              "appropriate"
+            ]
+          }
+        ],
+        "relations": 2,
+        "exactPreview": false
+      }
+    },
+    {
+      "text": "Follow the earlier procedure.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Follow the earlier procedure"
+          ],
+          "requirements": [],
+          "unresolved": [
+            "What does this reference refer to?"
+          ]
+        },
+        "scope": [],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "What does this reference refer to?",
+            "evidence": [
+              "the earlier procedure"
+            ]
+          }
+        ],
+        "relations": 1,
+        "exactPreview": false
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Follow the earlier procedure"
+          ],
+          "requirements": [],
+          "unresolved": [
+            "What does this reference refer to?"
+          ]
+        },
+        "scope": [],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "What does this reference refer to?",
+            "evidence": [
+              "the earlier procedure"
+            ]
+          }
+        ],
+        "relations": 1,
+        "exactPreview": false
+      }
+    },
+    {
+      "text": "Choose the best policy.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Choose the best policy"
+          ],
+          "requirements": [],
+          "unresolved": [
+            "What decision should be used here?"
+          ]
+        },
+        "scope": [],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "What decision should be used here?",
+            "evidence": [
+              "the best policy"
+            ]
+          }
+        ],
+        "relations": 1,
+        "exactPreview": false
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Choose the best policy"
+          ],
+          "requirements": [],
+          "unresolved": [
+            "What decision should be used here?"
+          ]
+        },
+        "scope": [],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "What decision should be used here?",
+            "evidence": [
+              "the best policy"
+            ]
+          }
+        ],
+        "relations": 1,
+        "exactPreview": false
+      }
+    },
+    {
+      "text": "Patch the affected component named src/auth.ts.",
+      "before": {
+        "summary": {
+          "objective": [
+            "Patch affected, component, src/auth.ts"
+          ],
+          "requirements": [],
+          "unresolved": [
+            "Which file or component is the target?"
+          ]
+        },
+        "scope": [],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [
+          {
+            "text": "Which file or component is the target?",
+            "evidence": [
+              "component"
+            ]
+          }
+        ],
+        "relations": 3,
+        "exactPreview": false
+      },
+      "after": {
+        "summary": {
+          "objective": [
+            "Patch the affected component named src/auth.ts."
+          ],
+          "requirements": [],
+          "unresolved": []
+        },
+        "scope": [],
+        "conditions": [],
+        "exceptions": [],
+        "questions": [],
+        "relations": 3,
+        "exactPreview": true
+      }
+    }
+  ]
+}

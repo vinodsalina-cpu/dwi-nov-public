@@ -1,0 +1,173 @@
+Expose context fit for the existing spelling suggestions in the Harper v3.3.0 WASM build.
+The context_scores array in Lint.to_json() follows suggestions() and uses null for unknown scores.
+Harper's candidate generation and ordering continue to use the original code.
+
+Source https://github.com/Automattic/harper/tree/v3.3.0
+Apply to a clean copy of that release with git apply.
+Build with cargo +stable build --release --locked --target wasm32-unknown-unknown -p harper-wasm --no-default-features --features context-ranking.
+Run wasm-bindgen 0.2.129 with --target web --out-name harper_wasm_slim on the resulting harper_wasm.wasm.
+Use the generated slim WASM in dist/harper_wasm_slim_bg.wasm and in the data URL in dist/slimBinaryInlined.js.
+Check the generated WASM imports and exports against the previous build before reusing the JS bindings.
+Repack harper.js and refresh its package-lock.json integrity.
+
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2922,6 +2922,7 @@
+ dependencies = [
+  "console_error_panic_hook",
+  "getrandom 0.3.4",
++ "harper-context-ranker",
+  "harper-core",
+  "harper-stats",
+  "harper-typst",
+--- a/harper-context-ranker/src/lib.rs
++++ b/harper-context-ranker/src/lib.rs
+@@ -33,6 +33,11 @@
+ /// Lower spelling scores are better.
+ pub fn rank(left: &[String], right: &[String], candidates: &[(String, i32)]) -> Vec<usize> {
+     RANKER.rank(left, right, candidates)
++}
++
++/// Context-only fit for each candidate. Unknown candidates have no score.
++pub fn contextual_fit(left: &[String], right: &[String], words: &[String]) -> Vec<Option<f32>> {
++    RANKER.contextual_fit(left, right, words)
+ }
+ 
+ #[cfg(test)]
+--- a/harper-context-ranker/src/ranker.rs
++++ b/harper-context-ranker/src/ranker.rs
+@@ -173,6 +173,23 @@
+                     * scale
+                     * scale
+             })
++            .collect()
++    }
++
++    pub(crate) fn contextual_fit(
++        &self,
++        left: &[String],
++        right: &[String],
++        words: &[String],
++    ) -> Vec<Option<f32>> {
++        let Some(context) = self.context_ids(left, right) else {
++            return vec![None; words.len()];
++        };
++        let ids: Vec<_> = words.iter().map(|word| self.word_id(word)).collect();
++        self.fits(&context, ids.iter().copied())
++            .into_iter()
++            .zip(ids)
++            .map(|(fit, id)| is_known_word(id).then_some(fit))
+             .collect()
+     }
+ 
+--- a/harper-wasm/Cargo.toml
++++ b/harper-wasm/Cargo.toml
+@@ -14,6 +14,7 @@
+ tracing-wasm = "0.2.1"
+ wasm-bindgen = "0.2.97"
+ harper-core = { path = "../harper-core", version = "3.0.0", features = [], default-features = false }
++harper-context-ranker = { path = "../harper-context-ranker", version = "3.3.0", optional = true }
+ harper-typst = { path = "../harper-typst", version = "3.0.0", optional = true }
+ once_cell = "1.21.4"
+ serde-wasm-bindgen = "0.6.5"
+@@ -29,5 +30,5 @@
+ default = ["typst", "thesaurus", "context-ranking"]
+ typst = ["dep:harper-typst"]
+ thesaurus = ["harper-core/thesaurus"]
+-context-ranking = ["harper-core/context-ranking"]
++context-ranking = ["harper-core/context-ranking", "dep:harper-context-ranker"]
+ bench = []
+--- a/harper-wasm/src/lib.rs
++++ b/harper-wasm/src/lib.rs
+@@ -388,7 +388,7 @@
+                 group: s,
+                 lints: ls
+                     .into_iter()
+-                    .map(|l| create_lint(l, &source, language))
++                    .map(|l| create_lint(l, &document, language))
+                     .collect(),
+             })
+             .collect()
+@@ -424,7 +424,7 @@
+ 
+         lints
+             .into_iter()
+-            .map(|l| create_lint(l, &source, language))
++            .map(|l| create_lint(l, &document, language))
+             .collect()
+     }
+ 
+@@ -568,11 +568,53 @@
+     }
+ }
+ 
+-fn create_lint(lint: harper_core::linting::Lint, source: &[char], language: Language) -> Lint {
++fn create_lint(lint: harper_core::linting::Lint, document: &Document, language: Language) -> Lint {
++    let source = document.get_source();
+     let problem_text = lint.get_str(source);
+     let span = Into::<Span>::into(lint.span).to_js_indices(source);
+-
+-    Lint::new(lint, span, problem_text, language)
++    let lint = Lint::new(lint, span, problem_text, language);
++    #[cfg(feature = "context-ranking")]
++    let lint = Lint {
++        context_scores: suggestion_context_scores(&lint.inner, document),
++        ..lint
++    };
++    lint
++}
++
++#[cfg(feature = "context-ranking")]
++fn suggestion_context_scores(
++    lint: &harper_core::linting::Lint,
++    document: &Document,
++) -> Vec<Option<f32>> {
++    use harper_core::linting::{LintKind, Suggestion};
++    use harper_core::spell::surrounding_words;
++
++    if lint.lint_kind != LintKind::Spelling || lint.suggestions.len() < 2 {
++        return Vec::new();
++    }
++    let tokens = document.get_tokens();
++    let Ok(index) = tokens.binary_search_by_key(&lint.span.start, |token| token.span.start) else {
++        return Vec::new();
++    };
++    if tokens[index].span != lint.span || !tokens[index].kind.is_word() {
++        return Vec::new();
++    }
++
++    let words: Vec<String> = lint
++        .suggestions
++        .iter()
++        .map(|suggestion| match suggestion {
++            Suggestion::ReplaceWith(word) => word.iter().flat_map(|c| c.to_lowercase()).collect(),
++            _ => String::new(),
++        })
++        .collect();
++    let (left, right) = surrounding_words(
++        tokens,
++        document.get_source(),
++        index,
++        harper_context_ranker::CONTEXT_RADIUS,
++    );
++    harper_context_ranker::contextual_fit(&left, &right, &words)
+ }
+ 
+ #[wasm_bindgen]
+@@ -637,6 +679,8 @@
+     /// The problematic text that produced this lint.
+     problem_text: String,
+     language: Language,
++    #[serde(default, skip_serializing_if = "Vec::is_empty")]
++    context_scores: Vec<Option<f32>>,
+ }
+ 
+ #[wasm_bindgen]
+@@ -652,6 +696,7 @@
+             span,
+             problem_text,
+             language,
++            context_scores: Vec::new(),
+         }
+     }
+ 

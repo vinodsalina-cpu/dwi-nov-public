@@ -4,6 +4,12 @@ import { listActions, omitAction, TextReplay, textActionLabel } from './core/act
 import type { ReviewLogs } from './core/review-logs';
 import { parseStepId } from './core/step-id';
 import { ReviewWorkflow } from './core/review-workflow';
+import { inputHighlights } from './core/input-highlights';
+import { promptPreview, reviewedSections } from './core/clarification';
+import { includeContextSources } from './core/context-sources';
+import { taskLabels, modalities } from './core/prompt-mapping';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { acceptsSetting, type PanelSettings, type SettingKey, type SettingsPage } from './review-settings';
 
 function icon(name: string): string {
@@ -17,6 +23,7 @@ type PanelServices = {
 	settings(): PanelSettings;
 	update(key: SettingKey, value: unknown): Promise<void>;
 	openSettings(): Promise<void>;
+	openProjectContext(): Promise<void>;
 };
 type LogQuery = {type: 'log-list' | 'log-read'; id?: unknown; token?: unknown; before?: unknown; seq?: unknown};
 
@@ -45,11 +52,16 @@ async function respondToLogQuery(logs: ReviewLogs, query: LogQuery, post: (messa
 
 export class ReviewEditor implements vscode.WebviewViewProvider {
 	constructor(private readonly extensionUri: vscode.Uri, private readonly workflow = new ReviewWorkflow(), private readonly panels?: PanelServices) {}
+	private scratch?: {frameId: string; editVersion: number; value: unknown};
 	private route: {page: PanelPage; id?: string; key?: SettingKey} = {page: 'draft'};
 	private inTree = false;
 	private treeLease?: () => void;
 	private parkedInput?: StagedInput;
 	dispose() { this.parkedInput?.dispose(); this.treeLease?.(); }
+	parkPanel() {
+		this.inTree = true;
+		this.treeLease ??= this.workflow.subscribe(() => {});
+	}
 	resumePanel() {
 		this.inTree = false;
 		if (this.clients.size) { this.treeLease?.(); this.treeLease = undefined; }
@@ -87,8 +99,19 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			if (!disposed) void Promise.resolve(webview.postMessage(message)).catch(() => {});
 		};
 		this.clients.add(post);
+		const sidebarSnapshot = () => {
+			const state = workflow.snapshot;
+			const mapping = state.mapping;
+			const frame = mapping && 'frame' in mapping ? mapping : undefined;
+			if (this.scratch && (!frame || frame.frame.id !== this.scratch.frameId || frame.editVersion !== this.scratch.editVersion)) this.scratch = undefined;
+			const preview = frame && promptPreview(frame, state.rewrite?.checkedWording ?? '');
+			if (preview?.text !== undefined) preview.text = includeContextSources(preview.text, workflow.contextSources);
+			return {...state, preview,
+				tasks:taskLabels, modes:modalities, scratch:this.scratch?.value, sections: mapping && 'frame' in mapping
+				? reviewedSections(mapping, state.rewrite?.checkedWording ?? '') : undefined};
+		};
 		const unsubscribe = workflow.subscribe(() => {
-			if (!handling) post({ type: 'snapshot', ...workflow.snapshot });
+			if (!handling) post({ type: 'snapshot', ...sidebarSnapshot() });
 		});
 		if (staged) {
 			const old = staged.dispose; staged.dispose = staged.flow.subscribe(postInput); old();
@@ -101,9 +124,12 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 				try {
 					switch (message.type) {
 						case 'open-settings':
-							this.inTree = true;
-							this.treeLease ??= workflow.subscribe(() => {});
+							this.parkPanel();
 							await panels.openSettings();
+							return;
+						case 'open-project-context':
+							this.parkPanel();
+							await panels.openProjectContext();
 							return;
 						case 'panel-page':
 							if (message.page === 'draft' || message.page === 'logs') this.showPage(message.page, {id: parseStepId(message.id)});
@@ -127,10 +153,34 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 							return;
 					}
 				} catch {
-					if (message.type === 'open-settings') this.resumePanel();
+					if (message.type === 'open-settings' || message.type === 'open-project-context') this.resumePanel();
 					post({type: 'panel-error', action: message.type, token: message.token, settings: panels.settings()});
 					return;
 				}
+			}
+			if (message.type === 'input-highlights') {
+				const state = workflow.snapshot;
+				if (state.rewrite?.id !== message.proposalId || typeof message.wording !== 'string') return;
+				post({type: 'input-highlights', proposalId: message.proposalId, token: message.token,
+					ranges: inputHighlights(state.input ?? state.text, message.wording)});
+				return;
+			}
+			if (message.type === 'scratch') {
+				const mapping = workflow.snapshot.mapping;
+				if (!mapping || !('frame' in mapping) || mapping.frame.id !== message.frameId) return;
+				const value = message.scratch;
+				if (value === null) this.scratch = undefined;
+				else if (value?.frame?.id === mapping.frame.id && mapping.editVersion === value.editVersion)
+					this.scratch = {frameId:mapping.frame.id, editVersion:mapping.editVersion, value};
+				return;
+			}
+			if (message.type === 'copy-prompt') {
+				const state = sidebarSnapshot();
+				if (state.mappingId !== message.mappingId || state.version !== message.version || state.rewrite?.id !== message.proposalId ||
+					state.preview?.text === undefined) return;
+				try { await vscode.env.clipboard.writeText(state.preview.text); post({type:'copy-result',version:state.version,ok:true}); }
+				catch { post({type:'copy-result',version:state.version,ok:false}); }
+				return;
 			}
 			if (message.type === 'action-list' || message.type === 'drop-wording-action') {
 				const { side, token, wording } = message;
@@ -195,7 +245,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 					(staged && staged.branch === workflow.branchId && staged.base === workflow.submittedInput && staged.id === message.previewId ?
 						workflow.archiveAndReview(staged.flow, message.text, message.key, message.version, message.revision) : { status: 'stale' }) :
 					workflow.dispatch(message);
-				post({ type: 'snapshot', ...workflow.snapshot, requestId, ...result, ...(message.type === 'sync' && this.panels && {panel: {...this.route, settings: this.panels.settings()}}) });
+				post({ type: 'snapshot', ...sidebarSnapshot(), requestId, ...result, ...(message.type === 'sync' && this.panels && {panel: {...this.route, settings: this.panels.settings()}}) });
 			} finally {
 				handling = false;
 			}
@@ -212,6 +262,9 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		const nonce = randomBytes(24).toString('base64');
 		const script = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-editor.js'));
 		const moduleScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-modules.js'));
+		const mappingScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'mapping-editor.js'));
+		const previewBody = readFileSync(join(this.extensionUri.fsPath,'media','rule-editor.html'),'utf8');
+		const treeScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-tree.js'));
 		const stylesheet = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-editor.css'));
 		const glyph = (path: string) => `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
 		const actionButton = (id: string, name: string, drawing: string) =>
@@ -228,6 +281,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 <body>
 	<aside class="panel-rail" aria-label="Modules">
 		<button id="focus-draft" type="button" aria-label="Focus draft" title="Focus draft" aria-current="page">${icon('edit')}</button>
+		${actionButton('open-project-context', 'Project Context', glyph('M2 4h4l1.5 2H14v7H2zM5 8.5h6M5 10.5h4'))}
 		<div class="rail-bottom">
 			${actionButton('open-settings', 'Settings', icon('settings-gear'))}
 			<button id="open-logs" type="button" aria-label="Logs" title="Logs" hidden>${icon('output')}</button>
@@ -258,11 +312,25 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 					<div id="source" role="textbox" aria-label="Edit original wording" aria-multiline="true" contenteditable="plaintext-only" spellcheck="false" hidden></div>
 					<textarea id="request" aria-label="Request" spellcheck="false" disabled></textarea>
 					<textarea id="step-input" aria-label="Original input" spellcheck="false" hidden></textarea>
-					<textarea id="rewrite-text" aria-label="Rewritten draft" spellcheck="false" hidden></textarea>
-					<section id="mapping-review" class="mapping-review" aria-labelledby="mapping-status" hidden>
-						<h2 id="mapping-status" aria-live="polite"></h2>
-						<div id="mapping-details"></div>
+					<section id="review-tree" aria-label="Prompt review" hidden>
+						<div class="review-tree-row">
+							<button id="input-node" class="tree-toggle" aria-expanded="true" aria-controls="tree-input" type="button">Input</button>
+							${actionButton('rewrite-input', 'Rewrite input', glyph('m2 12 8-8 2 2-8 8zm6-6 2 2M4 1v4M2 3h4m6-2v3m-1.5-1.5h3'))}
+							${actionButton('input-history', 'Input history', icon('history'))}
+						</div>
+						<div id="tree-input" class="tree-children">
+							<div id="input-read" tabindex="0" role="textbox" aria-readonly="true" aria-label="Corrected input. Press Enter to edit." title="Double-click or press Enter to edit"></div>
+							<textarea id="rewrite-text" aria-label="Edit wording" spellcheck="false" hidden></textarea>
+							<button id="done-wording" type="button" hidden>Done</button>
+							<div id="input-versions" aria-label="Input history" hidden></div>
+						</div>
+						<div class="review-tree-row"><button id="mappings-node" class="tree-toggle" aria-expanded="false" aria-controls="tree-mappings" type="button">Mappings</button></div>
+						<div id="tree-mappings" class="tree-children" hidden>
+							<p id="tree-status" role="status"></p><button id="tree-retry" type="button" hidden>Retry</button>
+							<div id="mapping-nodes"></div>
+						</div>
 					</section>
+					<section id="mapping-review" class="mapping-review" aria-labelledby="heading" hidden>${previewBody}</section>
 				</div>
 				<p id="notice" role="status"></p>
 			</div>
@@ -270,10 +338,9 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 				<div class="stage-actions">
 					<button class="subtle" id="review" type="button" disabled>Next</button>
 					<button class="subtle" id="retry" type="button" hidden>Retry check</button>
-					<button id="cancel" type="button" hidden>Cancel</button>
-					<button class="subtle" id="rewrite" type="button" hidden>Rewrite</button>
 					<button class="subtle" id="check-mapping" type="button" hidden>Next</button>
-					<button class="subtle" id="mapping-back" type="button" hidden>Back to rewrite</button>
+					<button class="subtle" id="mapping-back" type="button" hidden>Back to revise</button>
+					<button id="copy-prompt" type="button" hidden>Copy prompt</button>
 					<button class="subtle" id="retry-mapping" type="button" hidden>Retry check</button>
 				</div>
 			</footer>
@@ -306,6 +373,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 					${actionButton('previous', 'Previous candidate', icon('chevron-left'))}
 					<div id="suggestions" role="group" aria-label="Candidates"></div>
 					${actionButton('next', 'Next candidate', icon('chevron-right'))}
+					${actionButton('apply-candidate', 'Apply selected correction', glyph('m2.5 8 3.5 3.5L13.5 4'))}
 					${actionButton('custom', 'Custom replacement', glyph('M8 3v10M3 8h10'))}
 				</div>
 				<form id="correction" hidden>
@@ -313,9 +381,9 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 					<input id="replacement" aria-label="Custom replacement" placeholder="Replacement" autocomplete="off">
 					<button id="replace" type="submit" title="Apply replacement" aria-label="Apply replacement" disabled>${glyph('M13 3v6H3m4-4L3 9l4 4')}</button>
 				</form>
-				<div class="valid-actions" role="group" aria-label="Accept original">
-					${actionButton('keep-once', 'Accept this occurrence', glyph('m2.5 8 3.5 3.5L13.5 4'))}
-					${actionButton('keep-term', 'Accept all matches in this draft', glyph('m1 8 3.2 3.2 7-7M7.5 10l1.3 1.3 6-6.5'))}
+				<div class="valid-actions" role="group" aria-label="Keep original wording">
+					${actionButton('keep-once', 'Keep original for this occurrence', 'Keep')}
+					${actionButton('keep-term', 'Keep original for all matches in this draft', 'All')}
 				</div>
 			</div>
 		</section>
@@ -343,6 +411,8 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		</dialog>
 	</main>
 	<script nonce="${nonce}" src="${moduleScript}"></script>
+	<script nonce="${nonce}" src="${mappingScript}"></script>
+	<script nonce="${nonce}" src="${treeScript}"></script>
 	<script nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;

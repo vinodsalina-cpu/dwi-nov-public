@@ -1,18 +1,36 @@
 import * as vscode from 'vscode';
-import { ReviewWorkflow, type ReviewCommand } from './core/review-workflow';
+import { join } from 'node:path';
+import { ModernBertWorker } from './core/modernbert-rewrite';
+import { mapWithModernBert } from './core/prompt-mapping';
+import { ReviewWorkflow, localServices, type ReviewServices, type ReviewCommand } from './core/review-workflow';
 import { ReviewLogs } from './core/review-logs';
 import { ReviewEditor, type PanelPage } from './review-editor';
+import { openContextSources } from './context-source-menu';
 import { readPanelSettings, searchableSettings, settingsGroups, settingsSections, type SettingKey } from './review-settings';
 
 let archive: ReviewLogs | undefined;
+let model: ModernBertWorker | undefined;
+let projectContext: { dispose(): Promise<void> } | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
+	const { registerProjectContext } = require('./project-context/provider.cjs') as {
+		registerProjectContext(context: vscode.ExtensionContext): { dispose(): Promise<void> };
+	};
+	projectContext = registerProjectContext(context);
+	const bundle = join(context.extensionUri.fsPath, 'out', 'modernbert');
+	const worker = model = new ModernBertWorker({node: process.execPath, workingDirectory: bundle,
+		script: join(context.extensionUri.fsPath, 'out', 'core', 'modernbert', 'worker.js')});
+	return activateReview(context, {...localServices, rewrite: worker.rewrite,
+		mapPrompt: (wording, signal, id) => mapWithModernBert(worker, wording, signal, id)});
+}
+
+export function activateReview(context: vscode.ExtensionContext, services: ReviewServices) {
 	const configuration = () => vscode.workspace.getConfiguration('dwiNov');
 	let prefs = readPanelSettings(configuration());
 	const logs = new ReviewLogs(context.globalStorageUri.fsPath, () => prefs.source === 'markov',
 		message => { void vscode.window.showWarningMessage(message); });
 	archive = logs;
-	const workflow = new ReviewWorkflow(undefined, logs.capture);
+	const workflow = new ReviewWorkflow(services, logs.capture);
 	const editor = new ReviewEditor(context.extensionUri, workflow, {
 		logs, settings: () => prefs,
 		async update(key, value) {
@@ -21,11 +39,16 @@ export function activate(context: vscode.ExtensionContext) {
 		openSettings: async () => {
 			await vscode.commands.executeCommand('setContext', 'dwiNov.settingsTree', true);
 			await vscode.commands.executeCommand('dwiNov.settings.focus');
+		},
+		openProjectContext: async () => {
+			await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', true);
+			await vscode.commands.executeCommand('dwi.projectContext.focus');
 		}
 	});
 	const openPage = async (page: PanelPage, key?: SettingKey) => {
 		editor.showPage(page, {key});
 		await vscode.commands.executeCommand('setContext', 'dwiNov.settingsTree', false);
+		await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', false);
 		await vscode.commands.executeCommand('dwiNov.home.focus');
 		editor.resumePanel();
 	};
@@ -54,6 +77,7 @@ export function activate(context: vscode.ExtensionContext) {
 			if (section) await openPage(section.page);
 		}),
 		vscode.commands.registerCommand('dwiNov.returnToDraft', () => openPage('draft')),
+		vscode.commands.registerCommand('dwiNov.contextSources', () => openContextSources(workflow)),
 		vscode.commands.registerCommand('dwiNov.searchSettings', async () => {
 			const selection = await vscode.window.showQuickPick(searchableSettings, {placeHolder: 'Filter settings by key or path', matchOnDescription: true});
 			if (selection) await openPage(selection.page, selection.key);
@@ -69,4 +93,4 @@ export function activate(context: vscode.ExtensionContext) {
 	};
 }
 
-export async function deactivate() { await archive?.close(); }
+export async function deactivate() { await Promise.all([archive?.close(), model?.dispose(), projectContext?.dispose()]); }

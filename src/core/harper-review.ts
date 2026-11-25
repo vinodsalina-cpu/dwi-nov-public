@@ -1,6 +1,6 @@
 import type { HarperHandoff } from './request-review';
 
-type HarperEdit = Readonly<{ start: number; end: number; replacement: string }>;
+type HarperEdit = Readonly<{ start: number; end: number; replacement: string; contextScore?: number }>;
 type HarperFinding = Readonly<{
 	start: number;
 	end: number;
@@ -13,6 +13,10 @@ export type HarperReview = HarperHandoff & Readonly<{ findings: readonly HarperF
 
 // Preserve the technical literals protected by the earlier local Harper prototype.
 const technicalLiteral = /```[\s\S]*?```|`[^`]*`|https?:\/\/\S+|\b[A-Z][A-Z0-9]{1,}\b|\b\d+(?:\.\d+)?\s*(?:px|ms|mm|cm|km|kg|MB|GB)\b|\b[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)+\b|--[\w-]+|\b\w+_\w+\b|\b[a-z]+[A-Z]\w*\b|\b\w+<[^>\n]+>/g;
+
+export function technicalLiteralRanges(text: string) {
+	return Array.from(text.matchAll(technicalLiteral), match => ({ start: match.index, end: match.index + match[0].length }));
+}
 
 export async function createHarperReviewer(signal?: AbortSignal) {
 	signal?.throwIfAborted();
@@ -29,10 +33,7 @@ export async function createHarperReviewer(signal?: AbortSignal) {
 		async check(handoff: HarperHandoff, cancellation?: AbortSignal): Promise<HarperReview> {
 			cancellation?.throwIfAborted();
 			const { text, revision } = handoff;
-			const protectedRanges = Array.from(text.matchAll(technicalLiteral), match => ({
-				start: match.index,
-				end: match.index + match[0].length,
-			}));
+			const protectedRanges = technicalLiteralRanges(text);
 			const lints = await linter.lint(text, { language: 'markdown' });
 			const findings: HarperFinding[] = [];
 			try {
@@ -45,16 +46,25 @@ export async function createHarperReviewer(signal?: AbortSignal) {
 
 					const suggestions = lint.suggestions();
 					try {
+						const kind = lint.lint_kind();
+						// The bundled WASM supplies scores aligned with its existing suggestion order.
+						const scores = kind === 'Spelling' && suggestions.length > 1
+							? (JSON.parse(lint.to_json()) as { context_scores?: (number | null)[] }).context_scores
+							: undefined;
 						findings.push({
 							start,
 							end,
-							kind: lint.lint_kind(),
+							kind,
 							message: lint.message(),
-							suggestions: suggestions.map(suggestion => ({
-								start: suggestion.kind() === SuggestionKind.InsertAfter ? end : start,
-								end,
-								replacement: suggestion.get_replacement_text(),
-							})),
+							suggestions: suggestions.map((suggestion, index) => {
+								const contextScore = scores?.[index];
+								return {
+									start: suggestion.kind() === SuggestionKind.InsertAfter ? end : start,
+									end,
+									replacement: suggestion.get_replacement_text(),
+									...(typeof contextScore === 'number' && Number.isFinite(contextScore) ? { contextScore } : {}),
+								};
+							}),
 						});
 					} finally {
 						for (const suggestion of suggestions) suggestion.free();

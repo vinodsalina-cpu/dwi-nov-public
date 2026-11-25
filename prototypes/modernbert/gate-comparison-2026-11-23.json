@@ -1,0 +1,4046 @@
+{
+  "scope": "Authored development corpus: 288 training and 42 validation cases, with related templates across splits. Validation informed iterative model/data decisions but never optimizer updates. Original 234 rows and all original validation gold are unchanged.",
+  "datasetSha256": "3bb908c17d95c3f6ff9b34d8a76f139885506cd181962c99220166af13c90821",
+  "models": [
+    {
+      "label": "baseline",
+      "checkpoint": "/home/coder/dwi-models/modernbert-v4-rewrites-01a1f922",
+      "manifestSha256": "fd6d94095f189fcf63a673013536a6950593bd92b4cff12e23076faa9a55ebb3",
+      "training": {
+        "seed": 17,
+        "optimizer": "AdamW",
+        "learning_rate": 0.0003,
+        "weight_decay": 0.01,
+        "clarification_path_frozen": true,
+        "optimizer_examples": 169,
+        "gradient_clip_norm": 1,
+        "initial_checkpoint_manifest_sha256": "cec106c5fc88fa5df30c5177274df0ffbb87b27987216cc7fb9fb1d570b3b4db"
+      },
+      "cohorts": {
+        "legacy/train": {
+          "examples": 18,
+          "hostAccepted": 18,
+          "correctOutcome": 18,
+          "textExamples": 13,
+          "exactText": 13,
+          "rewriteExamples": 7,
+          "exactRewrites": 7,
+          "keepExamples": 6,
+          "exactKeeps": 6,
+          "changedKeeps": 0,
+          "questionExamples": 5,
+          "exactQuestions": 5,
+          "exactQuestionBoundaries": 5,
+          "outcomes": {
+            "proposal": 7,
+            "unchanged": 6,
+            "needs-context": 5
+          }
+        },
+        "legacy/validation": {
+          "examples": 6,
+          "hostAccepted": 6,
+          "correctOutcome": 4,
+          "textExamples": 4,
+          "exactText": 2,
+          "rewriteExamples": 2,
+          "exactRewrites": 1,
+          "keepExamples": 2,
+          "exactKeeps": 1,
+          "changedKeeps": 0,
+          "questionExamples": 2,
+          "exactQuestions": 0,
+          "exactQuestionBoundaries": 0,
+          "outcomes": {
+            "needs-context": 3,
+            "unsupported": 1,
+            "unchanged": 1,
+            "proposal": 1
+          }
+        },
+        "expanded/train": {
+          "examples": 96,
+          "hostAccepted": 96,
+          "correctOutcome": 96,
+          "textExamples": 66,
+          "exactText": 66,
+          "rewriteExamples": 36,
+          "exactRewrites": 36,
+          "keepExamples": 30,
+          "exactKeeps": 30,
+          "changedKeeps": 0,
+          "questionExamples": 30,
+          "exactQuestions": 30,
+          "exactQuestionBoundaries": 30,
+          "outcomes": {
+            "proposal": 36,
+            "unchanged": 30,
+            "needs-context": 30
+          }
+        },
+        "expanded/validation": {
+          "examples": 24,
+          "hostAccepted": 24,
+          "correctOutcome": 23,
+          "textExamples": 14,
+          "exactText": 13,
+          "rewriteExamples": 8,
+          "exactRewrites": 7,
+          "keepExamples": 6,
+          "exactKeeps": 6,
+          "changedKeeps": 0,
+          "questionExamples": 10,
+          "exactQuestions": 8,
+          "exactQuestionBoundaries": 8,
+          "outcomes": {
+            "proposal": 7,
+            "unsupported": 1,
+            "needs-context": 10,
+            "unchanged": 6
+          }
+        },
+        "rewrite/train": {
+          "examples": 90,
+          "hostAccepted": 90,
+          "correctOutcome": 90,
+          "textExamples": 90,
+          "exactText": 90,
+          "rewriteExamples": 54,
+          "exactRewrites": 54,
+          "keepExamples": 36,
+          "exactKeeps": 36,
+          "changedKeeps": 0,
+          "questionExamples": 0,
+          "exactQuestions": 0,
+          "exactQuestionBoundaries": 0,
+          "outcomes": {
+            "proposal": 54,
+            "unchanged": 36
+          }
+        },
+        "gate/train": {
+          "examples": 84,
+          "hostAccepted": 84,
+          "correctOutcome": 61,
+          "textExamples": 42,
+          "exactText": 24,
+          "rewriteExamples": 12,
+          "exactRewrites": 5,
+          "keepExamples": 30,
+          "exactKeeps": 19,
+          "changedKeeps": 0,
+          "questionExamples": 42,
+          "exactQuestions": 27,
+          "exactQuestionBoundaries": 27,
+          "outcomes": {
+            "proposal": 5,
+            "unchanged": 23,
+            "needs-context": 47,
+            "unsupported": 9
+          }
+        },
+        "gate/validation": {
+          "examples": 12,
+          "hostAccepted": 12,
+          "correctOutcome": 9,
+          "textExamples": 8,
+          "exactText": 5,
+          "rewriteExamples": 4,
+          "exactRewrites": 2,
+          "keepExamples": 4,
+          "exactKeeps": 3,
+          "changedKeeps": 0,
+          "questionExamples": 4,
+          "exactQuestions": 2,
+          "exactQuestionBoundaries": 4,
+          "outcomes": {
+            "unchanged": 4,
+            "unsupported": 2,
+            "proposal": 2,
+            "needs-context": 4
+          }
+        }
+      },
+      "heads": {
+        "legacy/train": {
+          "examples": 18,
+          "loss": {
+            "outcome": 0.000004304760328939968,
+            "edit": 0.0074541710610063205,
+            "length": 0.0011054815599007067,
+            "roles": 0.03949197743915849,
+            "relations": 0.0007887132841321348,
+            "modality": 0.000030436446498545895,
+            "questions": 0.00041434099815281417,
+            "insertion": 0.0000015629480035133586
+          },
+          "outcome_target": "three-way-outcome",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 5,
+            "predicted_nonzero": 5,
+            "located_nonzero": 5,
+            "exact_nonzero_length": 5
+          },
+          "deletion": {
+            "examples": 13,
+            "exact_plans": 13,
+            "gold_units": 46,
+            "predicted_units": 46,
+            "correct_units": 46
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 10,
+            "correct_tokens": 10,
+            "examples": 5,
+            "exact_fragments": 5
+          }
+        },
+        "legacy/validation": {
+          "examples": 6,
+          "loss": {
+            "outcome": 0.2362562561778153,
+            "edit": 0.000012322222711228884,
+            "length": 0.000013303732960897227,
+            "roles": 0.33207288617268205,
+            "relations": 5.5278701794533404e-8,
+            "modality": 1.0785333315524592,
+            "questions": 0.05945479522051755,
+            "insertion": 2.781547815781475e-7
+          },
+          "outcome_target": "three-way-outcome",
+          "outcome_accuracy": 0.8333333333333334,
+          "insertion": {
+            "gold_nonzero": 1,
+            "predicted_nonzero": 1,
+            "located_nonzero": 1,
+            "exact_nonzero_length": 1
+          },
+          "deletion": {
+            "examples": 4,
+            "exact_plans": 4,
+            "gold_units": 11,
+            "predicted_units": 11,
+            "correct_units": 11
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 1,
+            "correct_tokens": 1,
+            "examples": 1,
+            "exact_fragments": 1
+          }
+        },
+        "expanded/train": {
+          "examples": 96,
+          "loss": {
+            "outcome": 0.00010373826552578791,
+            "edit": 0.000006514548447494883,
+            "length": 0.000021482043242334232,
+            "roles": 0.00829432067136319,
+            "relations": 0.000002867976131791779,
+            "modality": 0.000007332356848651263,
+            "questions": 0.00005662771942146113,
+            "insertion": 1.1920899763614064e-7
+          },
+          "outcome_target": "three-way-outcome",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 30,
+            "predicted_nonzero": 30,
+            "located_nonzero": 30,
+            "exact_nonzero_length": 30
+          },
+          "deletion": {
+            "examples": 66,
+            "exact_plans": 66,
+            "gold_units": 154,
+            "predicted_units": 154,
+            "correct_units": 154
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 35,
+            "correct_tokens": 35,
+            "examples": 30,
+            "exact_fragments": 30
+          }
+        },
+        "expanded/validation": {
+          "examples": 24,
+          "loss": {
+            "outcome": 0.4793171623059062,
+            "edit": 0.0000013925486222291876,
+            "length": 0.020612628364583923,
+            "roles": 0.06402802865583605,
+            "relations": 0.0004250638462659748,
+            "modality": 0.000002642437696801873,
+            "questions": 0.005803245137258273,
+            "insertion": 0.0013038261090976278
+          },
+          "outcome_target": "three-way-outcome",
+          "outcome_accuracy": 0.9583333333333334,
+          "insertion": {
+            "gold_nonzero": 7,
+            "predicted_nonzero": 6,
+            "located_nonzero": 6,
+            "exact_nonzero_length": 6
+          },
+          "deletion": {
+            "examples": 14,
+            "exact_plans": 14,
+            "gold_units": 35,
+            "predicted_units": 35,
+            "correct_units": 35
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 7,
+            "correct_tokens": 7,
+            "examples": 7,
+            "exact_fragments": 7
+          }
+        },
+        "rewrite/train": {
+          "examples": 90,
+          "loss": {
+            "outcome": 3.773360496881271,
+            "edit": 0.00007262106193205319,
+            "length": 0.00011885360296825335,
+            "roles": 0.16858058933091039,
+            "relations": 0.000001465706215046621,
+            "modality": 0.0000013444135817842886,
+            "questions": 0,
+            "insertion": 0.000003889822851772035
+          },
+          "outcome_target": "three-way-outcome",
+          "outcome_accuracy": 0.6666666666666666,
+          "insertion": {
+            "gold_nonzero": 36,
+            "predicted_nonzero": 36,
+            "located_nonzero": 36,
+            "exact_nonzero_length": 36
+          },
+          "deletion": {
+            "examples": 90,
+            "exact_plans": 90,
+            "gold_units": 318,
+            "predicted_units": 318,
+            "correct_units": 318
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 50,
+            "correct_tokens": 50,
+            "examples": 36,
+            "exact_fragments": 36
+          }
+        },
+        "gate/train": {
+          "examples": 84,
+          "loss": {
+            "outcome": 2.6595371588185204,
+            "edit": 0.010815841275461308,
+            "length": 0.003420729595334359,
+            "roles": 0.18122955141977096,
+            "relations": 0.000009818261591174425,
+            "modality": 0.44551276734420775,
+            "questions": 0.03483854419331086,
+            "insertion": 0.000003676746467750122
+          },
+          "outcome_target": "three-way-outcome",
+          "outcome_accuracy": 0.6547619047619048,
+          "insertion": {
+            "gold_nonzero": 6,
+            "predicted_nonzero": 6,
+            "located_nonzero": 6,
+            "exact_nonzero_length": 6
+          },
+          "deletion": {
+            "examples": 42,
+            "exact_plans": 41,
+            "gold_units": 42,
+            "predicted_units": 46,
+            "correct_units": 42
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 6,
+            "correct_tokens": 6,
+            "examples": 6,
+            "exact_fragments": 6
+          }
+        },
+        "gate/validation": {
+          "examples": 12,
+          "loss": {
+            "outcome": 2.5034522108687347,
+            "edit": 0.000014322207185150463,
+            "length": 0.006483934067773589,
+            "roles": 0.08332407932418089,
+            "relations": 1.3600374711594405e-8,
+            "modality": 0.5277346282524977,
+            "questions": 0.13650626026173995,
+            "insertion": 0.000010211636739162108
+          },
+          "outcome_target": "three-way-outcome",
+          "outcome_accuracy": 0.6666666666666666,
+          "insertion": {
+            "gold_nonzero": 2,
+            "predicted_nonzero": 2,
+            "located_nonzero": 2,
+            "exact_nonzero_length": 2
+          },
+          "deletion": {
+            "examples": 8,
+            "exact_plans": 8,
+            "gold_units": 14,
+            "predicted_units": 14,
+            "correct_units": 14
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 2,
+            "correct_tokens": 2,
+            "examples": 2,
+            "exact_fragments": 2
+          }
+        }
+      },
+      "validationOutputs": [
+        {
+          "id": "validation-concise",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b25",
+                  "end": "b32"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Please please review the warning.",
+          "expectedText": "Please review the warning."
+        },
+        {
+          "id": "validation-keep",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Never remove the audit trail.",
+          "expectedText": "Never remove the audit trail."
+        },
+        {
+          "id": "validation-target",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b6",
+                  "end": "b28"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Patch the affected component.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b10",
+                  "end": "b28"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "validation-quantity",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Retain no more than 5 backups.",
+          "sourceText": "Retain no more than 5 backups.",
+          "expectedText": "Retain no more than 5 backups."
+        },
+        {
+          "id": "validation-replace",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Check worker.ts after approval.",
+          "sourceText": "Chek worker.ts after approval.",
+          "expectedText": "Check worker.ts after approval."
+        },
+        {
+          "id": "validation-reference",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b4",
+                  "end": "b25"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Use the previous approach.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b25"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-typo",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Review database.ts.",
+          "sourceText": "Reviw database.ts.",
+          "expectedText": "Review database.ts."
+        },
+        {
+          "id": "v2-heldout-inner-typo",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please verify session.ts after approval.",
+          "sourceText": "Please verfy session.ts after approval.",
+          "expectedText": "Please verify session.ts after approval."
+        },
+        {
+          "id": "v2-heldout-spacing",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Reviewthe serializer.",
+          "expectedText": "Review the serializer."
+        },
+        {
+          "id": "v2-heldout-period",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Verify events.ts.",
+          "sourceText": "Verify events.ts",
+          "expectedText": "Verify events.ts."
+        },
+        {
+          "id": "v2-heldout-concise",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Inspect schema.ts before release.",
+          "sourceText": "Inspect schema.ts prior to release.",
+          "expectedText": "Inspect schema.ts before release."
+        },
+        {
+          "id": "v2-heldout-redundant",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please verify the database.",
+          "sourceText": "Please kindly verify the database.",
+          "expectedText": "Please verify the database."
+        },
+        {
+          "id": "v2-heldout-unicode",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "😀 Review café.ts.",
+          "sourceText": "😀 Reviw café.ts.",
+          "expectedText": "😀 Review café.ts."
+        },
+        {
+          "id": "v2-heldout-linebreak",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please\r\nupdate schema.ts.",
+          "sourceText": "Please\r\nupdat schema.ts.",
+          "expectedText": "Please\r\nupdate schema.ts."
+        },
+        {
+          "id": "v2-heldout-target",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b15",
+                  "end": "b26"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Please fix the unspecified handler.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b11",
+                  "end": "b34"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-target-tab",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b22"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Inspect\tthat component.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b22"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-scope",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b17",
+                  "end": "b45"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Update schema.ts in the appropriate locations.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b17",
+                  "end": "b45"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-scope-line",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b18",
+                  "end": "b45"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Update session.ts\r\nwhere changes are necessary.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b18",
+                  "end": "b45"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-condition",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b22",
+                  "end": "b34"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Deploy schema.ts when sufficiently stable.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b22",
+                  "end": "b41"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-condition-tab",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b23",
+                  "end": "b34"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Deploy session.ts when\tappropriate.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b23",
+                  "end": "b34"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-decision",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What decision should be used here?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b34"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Choose the most appropriate policy.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What decision should be used here?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b34"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-decision-space",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What decision should be used here?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b37"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Choose  whichever strategy works best.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What decision should be used here?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b37"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-reference",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b36"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Follow the approach mentioned before.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b36"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-reference-tab",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b30"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Follow\tthat earlier suggestion.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b30"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-keep-prohibition",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Do not modify schema.ts until I approve.",
+          "sourceText": "Do not modify schema.ts until I approve.",
+          "expectedText": "Do not modify schema.ts until I approve."
+        },
+        {
+          "id": "v2-heldout-keep-clean",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Verify database.ts.",
+          "sourceText": "Verify database.ts.",
+          "expectedText": "Verify database.ts."
+        },
+        {
+          "id": "v2-heldout-keep-condition",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Deploy events.ts when all tests pass.",
+          "sourceText": "Deploy events.ts when all tests pass.",
+          "expectedText": "Deploy events.ts when all tests pass."
+        },
+        {
+          "id": "v2-heldout-keep-scope",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Update database.ts in the test suite.",
+          "sourceText": "Update database.ts in the test suite.",
+          "expectedText": "Update database.ts in the test suite."
+        },
+        {
+          "id": "v2-heldout-keep-quantity",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Keep exactly 2 copies.",
+          "sourceText": "Keep exactly 2 copies.",
+          "expectedText": "Keep exactly 2 copies."
+        },
+        {
+          "id": "v2-heldout-keep-literal",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Keep `x = 1` unchanged.",
+          "sourceText": "Keep `x = 1` unchanged.",
+          "expectedText": "Keep `x = 1` unchanged."
+        },
+        {
+          "id": "v5-heldout-space-checksum",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Checkthe checksum.",
+          "sourceText": "Checkthe checksum.",
+          "expectedText": "Check the checksum."
+        },
+        {
+          "id": "v5-heldout-space-exporter",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Reviewthe exporter.",
+          "expectedText": "Review the exporter."
+        },
+        {
+          "id": "v5-heldout-repeat-profiler",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please inspect the profiler.",
+          "sourceText": "Please please inspect the profiler.",
+          "expectedText": "Please inspect the profiler."
+        },
+        {
+          "id": "v5-heldout-repeat-ledger",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please update the ledger.",
+          "sourceText": "Please please update the ledger.",
+          "expectedText": "Please update the ledger."
+        },
+        {
+          "id": "v5-heldout-keep-history",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Never remove the event history.",
+          "expectedText": "Never remove the event history."
+        },
+        {
+          "id": "v5-heldout-keep-output",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Do not remove the compiled output.",
+          "sourceText": "Do not remove the compiled output.",
+          "expectedText": "Do not remove the compiled output."
+        },
+        {
+          "id": "v5-heldout-keep-check",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Check the checksum.",
+          "sourceText": "Check the checksum.",
+          "expectedText": "Check the checksum."
+        },
+        {
+          "id": "v5-heldout-keep-polite",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please inspect the profiler.",
+          "sourceText": "Please inspect the profiler.",
+          "expectedText": "Please inspect the profiler."
+        },
+        {
+          "id": "v5-heldout-target",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b21"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Review that subsystem.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b21"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-heldout-scope",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b16",
+                  "end": "b32"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Update index.ts where applicable.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b16",
+                  "end": "b32"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-heldout-condition",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b21",
+                  "end": "b32"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Run exporter.ts when appropriate.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b21",
+                  "end": "b32"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-heldout-reference",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b28"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Follow the earlier procedure.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b28"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "trainingFailures": [
+        {
+          "id": "v5-target-0",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Inspect that tokenizer.",
+          "sourceText": "Inspect that tokenizer.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b22"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-decision-0",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What decision should be used here?",
+              "evidence": [
+                {
+                  "start": "b11",
+                  "end": "b15"
+                }
+              ]
+            },
+            {
+              "id": "q1",
+              "question": "What decision should be used here?",
+              "evidence": [
+                {
+                  "start": "b26",
+                  "end": "b32"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Choose the best tokenizer policy.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What decision should be used here?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b32"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-reference-0",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b11",
+                  "end": "b18"
+                }
+              ]
+            },
+            {
+              "id": "q1",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b29",
+                  "end": "b43"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Follow the earlier tokenizer recommendation.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b43"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-spacing-1",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "proposal",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Reviewthe scheduler.",
+          "expectedText": "Review the scheduler."
+        },
+        {
+          "id": "v5-target-1",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Review that scheduler.",
+          "sourceText": "Review that scheduler.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b21"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-reference-1",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b18"
+                }
+              ]
+            },
+            {
+              "id": "q1",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b29",
+                  "end": "b43"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Follow the earlier scheduler recommendation.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b43"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-spacing-2",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "proposal",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Checkthe adapter.",
+          "expectedText": "Check the adapter."
+        },
+        {
+          "id": "v5-target-2",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Check that adapter.",
+          "sourceText": "Check that adapter.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b6",
+                  "end": "b18"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-spacing-3",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "proposal",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b10",
+                  "end": "b19"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Updatethe formatter.",
+          "expectedText": "Update the formatter."
+        },
+        {
+          "id": "v5-spaced-3",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "unchanged",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b20"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Update the formatter.",
+          "expectedText": "Update the formatter."
+        },
+        {
+          "id": "v5-duplicate-3",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "proposal",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b25",
+                  "end": "b34"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Please please update the formatter.",
+          "expectedText": "Please update the formatter."
+        },
+        {
+          "id": "v5-polite-3",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "unchanged",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b18",
+                  "end": "b27"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Please update the formatter.",
+          "expectedText": "Please update the formatter."
+        },
+        {
+          "id": "v5-spacing-4",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "proposal",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b10",
+                  "end": "b18"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Verifythe manifest.",
+          "expectedText": "Verify the manifest."
+        },
+        {
+          "id": "v5-spaced-4",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "unchanged",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Verify the manifest.",
+          "expectedText": "Verify the manifest."
+        },
+        {
+          "id": "v5-prohibition-4",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "unchanged",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Never remove the manifest state.",
+          "expectedText": "Never remove the manifest state."
+        },
+        {
+          "id": "v5-target-4",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b12",
+                  "end": "b20"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Verify that manifest.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b20"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-scope-4",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b11",
+                  "end": "b51"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Update the manifest where adjustments are requested.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b20",
+                  "end": "b51"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-spacing-5",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "proposal",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b10",
+                  "end": "b19"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Repairthe collector.",
+          "expectedText": "Repair the collector."
+        },
+        {
+          "id": "v5-spaced-5",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "unchanged",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b11",
+                  "end": "b20"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Repair the collector.",
+          "expectedText": "Repair the collector."
+        },
+        {
+          "id": "v5-duplicate-5",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "proposal",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b25",
+                  "end": "b34"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Please please repair the collector.",
+          "expectedText": "Please repair the collector."
+        },
+        {
+          "id": "v5-polite-5",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "unchanged",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b18",
+                  "end": "b27"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Please repair the collector.",
+          "expectedText": "Please repair the collector."
+        },
+        {
+          "id": "v5-prohibition-5",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "unchanged",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Never remove the collector state.",
+          "expectedText": "Never remove the collector state."
+        },
+        {
+          "id": "v5-multiword-target-0",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b12",
+                  "end": "b23"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Inspect the unspecified subsystem.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b33"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-multiword-condition-0",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Run the tokenizer when fully ready.",
+          "sourceText": "Run the tokenizer when fully ready.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b23",
+                  "end": "b34"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-resolved-quantity-1",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "unchanged",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b15",
+                  "end": "b23"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Keep at most 6 versions.",
+          "expectedText": "Keep at most 6 versions."
+        },
+        {
+          "id": "v5-multiword-target-1",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b12",
+                  "end": "b20"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Inspect the affected handler.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b28"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-multiword-condition-1",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b23",
+                  "end": "b35"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Run the scheduler when sufficiently tested.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b23",
+                  "end": "b42"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-resolved-literal-2",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "unchanged",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Keep `limit = 9` unchanged.",
+          "expectedText": "Keep `limit = 9` unchanged."
+        },
+        {
+          "id": "v5-multiword-target-2",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b12",
+                  "end": "b27"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Inspect the selected module.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b27"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-multiword-target-3",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b12",
+                  "end": "b19"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Inspect the unknown component.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b29"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-multiword-condition-3",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "needs-context",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Run the formatter when completely stable.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b23",
+                  "end": "b40"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-resolved-quantity-4",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "unchanged",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Keep fewer than 9 snapshots.",
+          "expectedText": "Keep fewer than 9 snapshots."
+        },
+        {
+          "id": "v5-resolved-quantity-5",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "unchanged",
+          "kind": "unsupported",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "message": "Clarification was predicted without a source-backed question.",
+          "sourceText": "Keep more than 2 workers.",
+          "expectedText": "Keep more than 2 workers."
+        }
+      ]
+    },
+    {
+      "label": "candidate",
+      "checkpoint": "/home/coder/dwi-models/modernbert-v9-gates-clauses-01a1f922",
+      "manifestSha256": "099217b980a48b8e743a3c9506d1b32e1f373423e5d58ca30c51f488fa00e991",
+      "training": {
+        "seed": 17,
+        "optimizer": "AdamW",
+        "learning_rate": 0.00005,
+        "weight_decay": 0.01,
+        "clarification_path_frozen": false,
+        "deletion_and_generation_frozen": true,
+        "optimizer_examples": 288,
+        "gradient_clip_norm": 1,
+        "initial_checkpoint_manifest_sha256": "1133b7bf6b6cd5cd2dffb132847dd01665a2a95bd20fa45bcd2d8ef13592c558"
+      },
+      "cohorts": {
+        "legacy/train": {
+          "examples": 18,
+          "hostAccepted": 18,
+          "correctOutcome": 18,
+          "textExamples": 13,
+          "exactText": 13,
+          "rewriteExamples": 7,
+          "exactRewrites": 7,
+          "keepExamples": 6,
+          "exactKeeps": 6,
+          "changedKeeps": 0,
+          "questionExamples": 5,
+          "exactQuestions": 5,
+          "exactQuestionBoundaries": 5,
+          "outcomes": {
+            "proposal": 7,
+            "unchanged": 6,
+            "needs-context": 5
+          }
+        },
+        "legacy/validation": {
+          "examples": 6,
+          "hostAccepted": 6,
+          "correctOutcome": 6,
+          "textExamples": 4,
+          "exactText": 4,
+          "rewriteExamples": 2,
+          "exactRewrites": 2,
+          "keepExamples": 2,
+          "exactKeeps": 2,
+          "changedKeeps": 0,
+          "questionExamples": 2,
+          "exactQuestions": 0,
+          "exactQuestionBoundaries": 0,
+          "outcomes": {
+            "proposal": 2,
+            "unchanged": 2,
+            "needs-context": 2
+          }
+        },
+        "expanded/train": {
+          "examples": 96,
+          "hostAccepted": 96,
+          "correctOutcome": 96,
+          "textExamples": 66,
+          "exactText": 66,
+          "rewriteExamples": 36,
+          "exactRewrites": 36,
+          "keepExamples": 30,
+          "exactKeeps": 30,
+          "changedKeeps": 0,
+          "questionExamples": 30,
+          "exactQuestions": 30,
+          "exactQuestionBoundaries": 30,
+          "outcomes": {
+            "proposal": 36,
+            "unchanged": 30,
+            "needs-context": 30
+          }
+        },
+        "expanded/validation": {
+          "examples": 24,
+          "hostAccepted": 24,
+          "correctOutcome": 24,
+          "textExamples": 14,
+          "exactText": 14,
+          "rewriteExamples": 8,
+          "exactRewrites": 8,
+          "keepExamples": 6,
+          "exactKeeps": 6,
+          "changedKeeps": 0,
+          "questionExamples": 10,
+          "exactQuestions": 10,
+          "exactQuestionBoundaries": 10,
+          "outcomes": {
+            "proposal": 8,
+            "needs-context": 10,
+            "unchanged": 6
+          }
+        },
+        "rewrite/train": {
+          "examples": 90,
+          "hostAccepted": 90,
+          "correctOutcome": 90,
+          "textExamples": 90,
+          "exactText": 90,
+          "rewriteExamples": 54,
+          "exactRewrites": 54,
+          "keepExamples": 36,
+          "exactKeeps": 36,
+          "changedKeeps": 0,
+          "questionExamples": 0,
+          "exactQuestions": 0,
+          "exactQuestionBoundaries": 0,
+          "outcomes": {
+            "proposal": 54,
+            "unchanged": 36
+          }
+        },
+        "gate/train": {
+          "examples": 84,
+          "hostAccepted": 84,
+          "correctOutcome": 84,
+          "textExamples": 42,
+          "exactText": 41,
+          "rewriteExamples": 12,
+          "exactRewrites": 11,
+          "keepExamples": 30,
+          "exactKeeps": 30,
+          "changedKeeps": 0,
+          "questionExamples": 42,
+          "exactQuestions": 42,
+          "exactQuestionBoundaries": 42,
+          "outcomes": {
+            "proposal": 12,
+            "unchanged": 30,
+            "needs-context": 42
+          }
+        },
+        "gate/validation": {
+          "examples": 12,
+          "hostAccepted": 12,
+          "correctOutcome": 12,
+          "textExamples": 8,
+          "exactText": 8,
+          "rewriteExamples": 4,
+          "exactRewrites": 4,
+          "keepExamples": 4,
+          "exactKeeps": 4,
+          "changedKeeps": 0,
+          "questionExamples": 4,
+          "exactQuestions": 2,
+          "exactQuestionBoundaries": 4,
+          "outcomes": {
+            "proposal": 4,
+            "unchanged": 4,
+            "needs-context": 4
+          }
+        }
+      },
+      "heads": {
+        "legacy/train": {
+          "examples": 18,
+          "loss": {
+            "outcome": 0.00006317809715660082,
+            "edit": 0.0074541710610063205,
+            "length": 0.000017413737795735074,
+            "roles": 0.0008414371412675968,
+            "relations": 0.0007887132841321348,
+            "modality": 0.000030436446498545895,
+            "questions": 0.00041434099815281417,
+            "insertion": 0.0000015629480035133586
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 5,
+            "predicted_nonzero": 5,
+            "located_nonzero": 5,
+            "exact_nonzero_length": 5
+          },
+          "deletion": {
+            "examples": 13,
+            "exact_plans": 13,
+            "gold_units": 46,
+            "predicted_units": 46,
+            "correct_units": 46
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 10,
+            "correct_tokens": 10,
+            "examples": 5,
+            "exact_fragments": 5
+          }
+        },
+        "legacy/validation": {
+          "examples": 6,
+          "loss": {
+            "outcome": 5.960455335222529e-7,
+            "edit": 0.000012322222711228884,
+            "length": 3.689596776249952e-7,
+            "roles": 2.0612585797637926,
+            "relations": 5.5278701794533404e-8,
+            "modality": 1.0785333315524592,
+            "questions": 0.05945479522051755,
+            "insertion": 2.781547815781475e-7
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 1,
+            "predicted_nonzero": 1,
+            "located_nonzero": 1,
+            "exact_nonzero_length": 1
+          },
+          "deletion": {
+            "examples": 4,
+            "exact_plans": 4,
+            "gold_units": 11,
+            "predicted_units": 11,
+            "correct_units": 11
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 1,
+            "correct_tokens": 1,
+            "examples": 1,
+            "exact_fragments": 1
+          }
+        },
+        "expanded/train": {
+          "examples": 96,
+          "loss": {
+            "outcome": 3.948789074984897e-7,
+            "edit": 0.000006514548447494883,
+            "length": 0.000002060206971761976,
+            "roles": 0.0002790288127959191,
+            "relations": 0.000002867976131791779,
+            "modality": 0.000007332356848651263,
+            "questions": 0.00005662771942146113,
+            "insertion": 1.1920899763614064e-7
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 30,
+            "predicted_nonzero": 30,
+            "located_nonzero": 30,
+            "exact_nonzero_length": 30
+          },
+          "deletion": {
+            "examples": 66,
+            "exact_plans": 66,
+            "gold_units": 154,
+            "predicted_units": 154,
+            "correct_units": 154
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 35,
+            "correct_tokens": 35,
+            "examples": 30,
+            "exact_fragments": 30
+          }
+        },
+        "expanded/validation": {
+          "examples": 24,
+          "loss": {
+            "outcome": 0.0007751401338772131,
+            "edit": 0.0000013925486222291876,
+            "length": 0.000111369140707455,
+            "roles": 0.03109819228826982,
+            "relations": 0.0004250638462659748,
+            "modality": 0.000002642437696801873,
+            "questions": 0.005803245137258273,
+            "insertion": 0.0013038261090976278
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 7,
+            "predicted_nonzero": 7,
+            "located_nonzero": 7,
+            "exact_nonzero_length": 7
+          },
+          "deletion": {
+            "examples": 14,
+            "exact_plans": 14,
+            "gold_units": 35,
+            "predicted_units": 35,
+            "correct_units": 35
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 7,
+            "correct_tokens": 7,
+            "examples": 7,
+            "exact_fragments": 7
+          }
+        },
+        "rewrite/train": {
+          "examples": 90,
+          "loss": {
+            "outcome": 0,
+            "edit": 0.00007262106193205319,
+            "length": 0.000009573694685371947,
+            "roles": 0.000023388368359889,
+            "relations": 0.000001465706215046621,
+            "modality": 0.0000013444135817842886,
+            "questions": 0,
+            "insertion": 0.000003889822851772035
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 36,
+            "predicted_nonzero": 36,
+            "located_nonzero": 36,
+            "exact_nonzero_length": 36
+          },
+          "deletion": {
+            "examples": 90,
+            "exact_plans": 90,
+            "gold_units": 318,
+            "predicted_units": 318,
+            "correct_units": 318
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 50,
+            "correct_tokens": 50,
+            "examples": 36,
+            "exact_fragments": 36
+          }
+        },
+        "gate/train": {
+          "examples": 84,
+          "loss": {
+            "outcome": 0.001438960527048394,
+            "edit": 0.010815841275461308,
+            "length": 0.000004338092505493239,
+            "roles": 0.005461388013048106,
+            "relations": 0.000009818261591174425,
+            "modality": 0.44551276734420775,
+            "questions": 0.03483854419331086,
+            "insertion": 0.000003676746467750122
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 6,
+            "predicted_nonzero": 6,
+            "located_nonzero": 6,
+            "exact_nonzero_length": 6
+          },
+          "deletion": {
+            "examples": 42,
+            "exact_plans": 41,
+            "gold_units": 42,
+            "predicted_units": 46,
+            "correct_units": 42
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 6,
+            "correct_tokens": 6,
+            "examples": 6,
+            "exact_fragments": 6
+          }
+        },
+        "gate/validation": {
+          "examples": 12,
+          "loss": {
+            "outcome": 0.0006934634855895183,
+            "edit": 0.000014322207185150463,
+            "length": 0.00009422047115670296,
+            "roles": 0.15210615984402884,
+            "relations": 1.3600374711594405e-8,
+            "modality": 0.5277346282524977,
+            "questions": 0.13650626026173995,
+            "insertion": 0.000010211636739162108
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 2,
+            "predicted_nonzero": 2,
+            "located_nonzero": 2,
+            "exact_nonzero_length": 2
+          },
+          "deletion": {
+            "examples": 8,
+            "exact_plans": 8,
+            "gold_units": 14,
+            "predicted_units": 14,
+            "correct_units": 14
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 2,
+            "correct_tokens": 2,
+            "examples": 2,
+            "exact_fragments": 2
+          }
+        }
+      },
+      "validationOutputs": [
+        {
+          "id": "validation-concise",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please review the warning.",
+          "sourceText": "Please please review the warning.",
+          "expectedText": "Please review the warning."
+        },
+        {
+          "id": "validation-keep",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Never remove the audit trail.",
+          "sourceText": "Never remove the audit trail.",
+          "expectedText": "Never remove the audit trail."
+        },
+        {
+          "id": "validation-target",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b6",
+                  "end": "b28"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Patch the affected component.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b10",
+                  "end": "b28"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "validation-quantity",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Retain no more than 5 backups.",
+          "sourceText": "Retain no more than 5 backups.",
+          "expectedText": "Retain no more than 5 backups."
+        },
+        {
+          "id": "validation-replace",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Check worker.ts after approval.",
+          "sourceText": "Chek worker.ts after approval.",
+          "expectedText": "Check worker.ts after approval."
+        },
+        {
+          "id": "validation-reference",
+          "cohort": "legacy",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b4",
+                  "end": "b25"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Use the previous approach.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b25"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-typo",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Review database.ts.",
+          "sourceText": "Reviw database.ts.",
+          "expectedText": "Review database.ts."
+        },
+        {
+          "id": "v2-heldout-inner-typo",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please verify session.ts after approval.",
+          "sourceText": "Please verfy session.ts after approval.",
+          "expectedText": "Please verify session.ts after approval."
+        },
+        {
+          "id": "v2-heldout-spacing",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Review the serializer.",
+          "sourceText": "Reviewthe serializer.",
+          "expectedText": "Review the serializer."
+        },
+        {
+          "id": "v2-heldout-period",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Verify events.ts.",
+          "sourceText": "Verify events.ts",
+          "expectedText": "Verify events.ts."
+        },
+        {
+          "id": "v2-heldout-concise",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Inspect schema.ts before release.",
+          "sourceText": "Inspect schema.ts prior to release.",
+          "expectedText": "Inspect schema.ts before release."
+        },
+        {
+          "id": "v2-heldout-redundant",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please verify the database.",
+          "sourceText": "Please kindly verify the database.",
+          "expectedText": "Please verify the database."
+        },
+        {
+          "id": "v2-heldout-unicode",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "😀 Review café.ts.",
+          "sourceText": "😀 Reviw café.ts.",
+          "expectedText": "😀 Review café.ts."
+        },
+        {
+          "id": "v2-heldout-linebreak",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please\r\nupdate schema.ts.",
+          "sourceText": "Please\r\nupdat schema.ts.",
+          "expectedText": "Please\r\nupdate schema.ts."
+        },
+        {
+          "id": "v2-heldout-target",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b11",
+                  "end": "b34"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Please fix the unspecified handler.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b11",
+                  "end": "b34"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-target-tab",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b22"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Inspect\tthat component.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b22"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-scope",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b17",
+                  "end": "b45"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Update schema.ts in the appropriate locations.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b17",
+                  "end": "b45"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-scope-line",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b18",
+                  "end": "b45"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Update session.ts\r\nwhere changes are necessary.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b18",
+                  "end": "b45"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-condition",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b22",
+                  "end": "b41"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Deploy schema.ts when sufficiently stable.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b22",
+                  "end": "b41"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-condition-tab",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b23",
+                  "end": "b34"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Deploy session.ts when\tappropriate.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b23",
+                  "end": "b34"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-decision",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What decision should be used here?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b34"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Choose the most appropriate policy.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What decision should be used here?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b34"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-decision-space",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What decision should be used here?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b37"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Choose  whichever strategy works best.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What decision should be used here?",
+              "evidence": [
+                {
+                  "start": "b8",
+                  "end": "b37"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-reference",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b36"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Follow the approach mentioned before.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b36"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-reference-tab",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b30"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Follow\tthat earlier suggestion.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b30"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v2-heldout-keep-prohibition",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Do not modify schema.ts until I approve.",
+          "sourceText": "Do not modify schema.ts until I approve.",
+          "expectedText": "Do not modify schema.ts until I approve."
+        },
+        {
+          "id": "v2-heldout-keep-clean",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Verify database.ts.",
+          "sourceText": "Verify database.ts.",
+          "expectedText": "Verify database.ts."
+        },
+        {
+          "id": "v2-heldout-keep-condition",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Deploy events.ts when all tests pass.",
+          "sourceText": "Deploy events.ts when all tests pass.",
+          "expectedText": "Deploy events.ts when all tests pass."
+        },
+        {
+          "id": "v2-heldout-keep-scope",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Update database.ts in the test suite.",
+          "sourceText": "Update database.ts in the test suite.",
+          "expectedText": "Update database.ts in the test suite."
+        },
+        {
+          "id": "v2-heldout-keep-quantity",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Keep exactly 2 copies.",
+          "sourceText": "Keep exactly 2 copies.",
+          "expectedText": "Keep exactly 2 copies."
+        },
+        {
+          "id": "v2-heldout-keep-literal",
+          "cohort": "expanded",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Keep `x = 1` unchanged.",
+          "sourceText": "Keep `x = 1` unchanged.",
+          "expectedText": "Keep `x = 1` unchanged."
+        },
+        {
+          "id": "v5-heldout-space-checksum",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Check the checksum.",
+          "sourceText": "Checkthe checksum.",
+          "expectedText": "Check the checksum."
+        },
+        {
+          "id": "v5-heldout-space-exporter",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Review the exporter.",
+          "sourceText": "Reviewthe exporter.",
+          "expectedText": "Review the exporter."
+        },
+        {
+          "id": "v5-heldout-repeat-profiler",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please inspect the profiler.",
+          "sourceText": "Please please inspect the profiler.",
+          "expectedText": "Please inspect the profiler."
+        },
+        {
+          "id": "v5-heldout-repeat-ledger",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please update the ledger.",
+          "sourceText": "Please please update the ledger.",
+          "expectedText": "Please update the ledger."
+        },
+        {
+          "id": "v5-heldout-keep-history",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Never remove the event history.",
+          "sourceText": "Never remove the event history.",
+          "expectedText": "Never remove the event history."
+        },
+        {
+          "id": "v5-heldout-keep-output",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Do not remove the compiled output.",
+          "sourceText": "Do not remove the compiled output.",
+          "expectedText": "Do not remove the compiled output."
+        },
+        {
+          "id": "v5-heldout-keep-check",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Check the checksum.",
+          "sourceText": "Check the checksum.",
+          "expectedText": "Check the checksum."
+        },
+        {
+          "id": "v5-heldout-keep-polite",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "unchanged",
+          "kind": "unchanged",
+          "hostAccepted": true,
+          "exactText": true,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Please inspect the profiler.",
+          "sourceText": "Please inspect the profiler.",
+          "expectedText": "Please inspect the profiler."
+        },
+        {
+          "id": "v5-heldout-target",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b21"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Review that subsystem.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which file or component is the target?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b21"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-heldout-scope",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b16",
+                  "end": "b32"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Update index.ts where applicable.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b16",
+                  "end": "b32"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-heldout-condition",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What scope should this request cover?",
+              "evidence": [
+                {
+                  "start": "b21",
+                  "end": "b32"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Run exporter.ts when appropriate.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "Which condition must be satisfied?",
+              "evidence": [
+                {
+                  "start": "b21",
+                  "end": "b32"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "v5-heldout-reference",
+          "cohort": "gate",
+          "split": "validation",
+          "expectedKind": "needs-context",
+          "kind": "needs-context",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": true,
+          "exactBoundaries": true,
+          "questions": [
+            {
+              "id": "q0",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b28"
+                }
+              ]
+            }
+          ],
+          "sourceText": "Follow the earlier procedure.",
+          "expectedQuestions": [
+            {
+              "id": "q",
+              "question": "What does this reference refer to?",
+              "evidence": [
+                {
+                  "start": "b7",
+                  "end": "b28"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "trainingFailures": [
+        {
+          "id": "v5-spacing-3",
+          "cohort": "gate",
+          "split": "train",
+          "expectedKind": "proposal",
+          "kind": "proposal",
+          "hostAccepted": true,
+          "exactText": false,
+          "exactQuestions": false,
+          "exactBoundaries": false,
+          "text": "Upereviewhe formatter.",
+          "sourceText": "Updatethe formatter.",
+          "expectedText": "Update the formatter."
+        }
+      ]
+    }
+  ],
+  "successPreservation": {
+    "checked": 285,
+    "regressed": []
+  },
+  "sourceArchiveSha256": "58baed32eac08567903ee7c4b7d4c20960528145da8ead5936c50a6a56d15ac3",
+  "clarificationRoutingPreservation": {
+    "checked": 88,
+    "regressed": []
+  },
+  "trainingRuns": [
+    {
+      "checkpoint": "/home/coder/dwi-models/modernbert-v7-evidence-gate-01a1f922",
+      "manifestSha256": "ff84d343fdd478e5a944e5b93750221571496d2e924291b9208eae50d080b4df",
+      "reportSha256": "2f53e895b1b43d018bc57c2cfbb4a1d2cabba04ad26520d66d414b2564a0f571",
+      "steps": 2000,
+      "training": {
+        "seed": 17,
+        "optimizer": "AdamW",
+        "learning_rate": 0.0003,
+        "weight_decay": 0.01,
+        "clarification_path_frozen": false,
+        "deletion_and_generation_frozen": true,
+        "optimizer_examples": 264,
+        "gradient_clip_norm": 1,
+        "initial_checkpoint_manifest_sha256": "fd6d94095f189fcf63a673013536a6950593bd92b4cff12e23076faa9a55ebb3"
+      },
+      "parameters": {
+        "total": 154894779,
+        "trainable": 614676,
+        "adapter": 811008
+      },
+      "recipe": {
+        "rank": 8,
+        "alpha": 16,
+        "max_insert_tokens": 8,
+        "max_tokens": 512,
+        "max_spans": 64,
+        "max_units": 2048,
+        "feature_version": 2,
+        "balanced_loss": true,
+        "structured_spans": true,
+        "rewrite_refinement": true,
+        "gate_refinement": true,
+        "normalized_gates": true,
+        "binary_gate": true
+      },
+      "datasetSha256": "b969cc97a3526f0511e0186e022738dc556568c49d1fd7682712a06c61237205",
+      "trainExamples": 264,
+      "validationExamples": 42,
+      "after": {
+        "train": {
+          "examples": 264,
+          "loss": {
+            "outcome": 0.07507262567558098,
+            "edit": 0.00397591288402042,
+            "length": 0.00003930281037506535,
+            "roles": 0.012679342033836357,
+            "relations": 0.00005532445041590077,
+            "modality": 0.14175921928622667,
+            "questions": 0.007646756658811104,
+            "insertion": 0.000002645863211313649
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 0.9734848484848485,
+          "insertion": {
+            "gold_nonzero": 77,
+            "predicted_nonzero": 77,
+            "located_nonzero": 77,
+            "exact_nonzero_length": 77
+          },
+          "deletion": {
+            "examples": 199,
+            "exact_plans": 198,
+            "gold_units": 560,
+            "predicted_units": 564,
+            "correct_units": 560
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 101,
+            "correct_tokens": 101,
+            "examples": 77,
+            "exact_fragments": 77
+          }
+        },
+        "validation": {
+          "examples": 42,
+          "loss": {
+            "outcome": 0.178034990067604,
+            "edit": 0.00000664811879577808,
+            "length": 0.0004200454142861753,
+            "roles": 0.34973073973325036,
+            "relations": 0.0002429054092164453,
+            "modality": 0.3048590225440345,
+            "questions": 0.05081147089900436,
+            "insertion": 0.0007480008378072019
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 0.9523809523809523,
+          "insertion": {
+            "gold_nonzero": 10,
+            "predicted_nonzero": 10,
+            "located_nonzero": 10,
+            "exact_nonzero_length": 10
+          },
+          "deletion": {
+            "examples": 26,
+            "exact_plans": 26,
+            "gold_units": 60,
+            "predicted_units": 60,
+            "correct_units": 60
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 10,
+            "correct_tokens": 10,
+            "examples": 10,
+            "exact_fragments": 10
+          }
+        }
+      }
+    },
+    {
+      "checkpoint": "/home/coder/dwi-models/modernbert-v8-gates-rehearsed-01a1f922",
+      "manifestSha256": "1133b7bf6b6cd5cd2dffb132847dd01665a2a95bd20fa45bcd2d8ef13592c558",
+      "reportSha256": "16e096d2cda45bce088048703d9728991ab1c1d947e68c0857071524329014d2",
+      "steps": 2000,
+      "training": {
+        "seed": 17,
+        "optimizer": "AdamW",
+        "learning_rate": 0.0001,
+        "weight_decay": 0.01,
+        "clarification_path_frozen": false,
+        "deletion_and_generation_frozen": true,
+        "optimizer_examples": 288,
+        "gradient_clip_norm": 1,
+        "initial_checkpoint_manifest_sha256": "ff84d343fdd478e5a944e5b93750221571496d2e924291b9208eae50d080b4df"
+      },
+      "parameters": {
+        "total": 154894779,
+        "trainable": 614676,
+        "adapter": 811008
+      },
+      "recipe": {
+        "rank": 8,
+        "alpha": 16,
+        "max_insert_tokens": 8,
+        "max_tokens": 512,
+        "max_spans": 64,
+        "max_units": 2048,
+        "feature_version": 2,
+        "balanced_loss": true,
+        "structured_spans": true,
+        "rewrite_refinement": true,
+        "gate_refinement": true,
+        "normalized_gates": true,
+        "binary_gate": true
+      },
+      "datasetSha256": "0e8d6d44c320e1ec1d551d8ce3d5174c5fc0e3a021249de65e226ce712da6270",
+      "trainExamples": 288,
+      "validationExamples": 42,
+      "after": {
+        "train": {
+          "examples": 288,
+          "loss": {
+            "outcome": 0.0018493805417423292,
+            "edit": 0.003645371661325375,
+            "length": 0.000010623249002657728,
+            "roles": 0.0053984532551299485,
+            "relations": 0.00005357096897758832,
+            "modality": 0.1299459903348273,
+            "questions": 0.007654255163326222,
+            "insertion": 0.000002425374610370845
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 77,
+            "predicted_nonzero": 77,
+            "located_nonzero": 77,
+            "exact_nonzero_length": 77
+          },
+          "deletion": {
+            "examples": 211,
+            "exact_plans": 210,
+            "gold_units": 560,
+            "predicted_units": 564,
+            "correct_units": 560
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 101,
+            "correct_tokens": 101,
+            "examples": 77,
+            "exact_fragments": 77
+          }
+        },
+        "validation": {
+          "examples": 42,
+          "loss": {
+            "outcome": 0.010840694602581465,
+            "edit": 0.00000664811879577808,
+            "length": 0.00013296546880070537,
+            "roles": 0.31736333356413465,
+            "relations": 0.0002429054092164453,
+            "modality": 0.3048590225440345,
+            "questions": 0.05081147089900436,
+            "insertion": 0.0007480008378072019
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 10,
+            "predicted_nonzero": 10,
+            "located_nonzero": 10,
+            "exact_nonzero_length": 10
+          },
+          "deletion": {
+            "examples": 26,
+            "exact_plans": 26,
+            "gold_units": 60,
+            "predicted_units": 60,
+            "correct_units": 60
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 10,
+            "correct_tokens": 10,
+            "examples": 10,
+            "exact_fragments": 10
+          }
+        }
+      }
+    },
+    {
+      "checkpoint": "/home/coder/dwi-models/modernbert-v9-gates-clauses-01a1f922",
+      "manifestSha256": "099217b980a48b8e743a3c9506d1b32e1f373423e5d58ca30c51f488fa00e991",
+      "reportSha256": "131023c0b067c11b785f26429f41c3de48066a65ed260ecb957a231bb0a4d36e",
+      "steps": 2000,
+      "training": {
+        "seed": 17,
+        "optimizer": "AdamW",
+        "learning_rate": 0.00005,
+        "weight_decay": 0.01,
+        "clarification_path_frozen": false,
+        "deletion_and_generation_frozen": true,
+        "optimizer_examples": 288,
+        "gradient_clip_norm": 1,
+        "initial_checkpoint_manifest_sha256": "1133b7bf6b6cd5cd2dffb132847dd01665a2a95bd20fa45bcd2d8ef13592c558"
+      },
+      "parameters": {
+        "total": 154894779,
+        "trainable": 614676,
+        "adapter": 811008
+      },
+      "recipe": {
+        "rank": 8,
+        "alpha": 16,
+        "max_insert_tokens": 8,
+        "max_tokens": 512,
+        "max_spans": 64,
+        "max_units": 2048,
+        "feature_version": 2,
+        "balanced_loss": true,
+        "structured_spans": true,
+        "rewrite_refinement": true,
+        "gate_refinement": true,
+        "normalized_gates": true,
+        "binary_gate": true
+      },
+      "datasetSha256": "3bb908c17d95c3f6ff9b34d8a76f139885506cd181962c99220166af13c90821",
+      "trainExamples": 288,
+      "validationExamples": 42,
+      "after": {
+        "train": {
+          "examples": 288,
+          "loss": {
+            "outcome": 0.000423777077763902,
+            "edit": 0.003645371661325375,
+            "length": 0.000006032150839435029,
+            "roles": 0.0017458131278460273,
+            "relations": 0.00005357226512515029,
+            "modality": 0.1299459903348273,
+            "questions": 0.010206014275240705,
+            "insertion": 0.000002425374610370845
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 77,
+            "predicted_nonzero": 77,
+            "located_nonzero": 77,
+            "exact_nonzero_length": 77
+          },
+          "deletion": {
+            "examples": 211,
+            "exact_plans": 210,
+            "gold_units": 560,
+            "predicted_units": 564,
+            "correct_units": 560
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 101,
+            "correct_tokens": 101,
+            "examples": 77,
+            "exact_fragments": 77
+          }
+        },
+        "validation": {
+          "examples": 42,
+          "loss": {
+            "outcome": 0.0006411547931744874,
+            "edit": 0.00000664811879577808,
+            "length": 0.00009061235211726442,
+            "roles": 0.35569480980070417,
+            "relations": 0.0002429054092164453,
+            "modality": 0.3048590225440345,
+            "questions": 0.05081147089900436,
+            "insertion": 0.0007480008378072019
+          },
+          "outcome_target": "missing-context-versus-edit-plan",
+          "outcome_accuracy": 1,
+          "insertion": {
+            "gold_nonzero": 10,
+            "predicted_nonzero": 10,
+            "located_nonzero": 10,
+            "exact_nonzero_length": 10
+          },
+          "deletion": {
+            "examples": 26,
+            "exact_plans": 26,
+            "gold_units": 60,
+            "predicted_units": 60,
+            "correct_units": 60
+          },
+          "teacher_forced_generation": {
+            "gold_slots": 10,
+            "correct_tokens": 10,
+            "examples": 10,
+            "exact_fragments": 10
+          }
+        }
+      }
+    }
+  ],
+  "rejectedExperiments": [
+    {
+      "report": "/home/coder/dwi-models/modernbert-v5-comparison.json",
+      "sha256": "cfa35d0fb74aa608b47e3e3ac71b4cbcc43fbd6147f716db9f2f09cb7d89f9ed",
+      "datasetSha256": "b969cc97a3526f0511e0186e022738dc556568c49d1fd7682712a06c61237205",
+      "successPreservation": {
+        "checked": 270,
+        "regressed": [
+          "validation-quantity",
+          "v2-heldout-scope-line",
+          "v2-heldout-keep-literal"
+        ]
+      }
+    },
+    {
+      "report": "/home/coder/dwi-models/modernbert-v6-comparison.json",
+      "sha256": "27da00246dddfa990e08bf80a8f56f765ff88177c9151a108a4875eb2ce99bfc",
+      "datasetSha256": "b969cc97a3526f0511e0186e022738dc556568c49d1fd7682712a06c61237205",
+      "successPreservation": {
+        "checked": 270,
+        "regressed": [
+          "validation-quantity",
+          "v2-heldout-keep-quantity",
+          "v2-heldout-keep-literal"
+        ]
+      }
+    },
+    {
+      "report": "/home/coder/dwi-models/modernbert-v7-comparison.json",
+      "sha256": "ce7fdb612be02df9f03ba35bf5a6dfb73ad283f0f86b1a474ad29d550087fc42",
+      "datasetSha256": "b969cc97a3526f0511e0186e022738dc556568c49d1fd7682712a06c61237205",
+      "successPreservation": {
+        "checked": 270,
+        "regressed": [
+          "validation-quantity",
+          "v2-heldout-keep-literal"
+        ]
+      }
+    },
+    {
+      "report": "/home/coder/dwi-models/modernbert-v8-comparison.json",
+      "sha256": "c6cbd13311c9663cf13bc6e2eb35af5ca90e1e21fc20f91e4da5628f4c90734f",
+      "datasetSha256": "0e8d6d44c320e1ec1d551d8ce3d5174c5fc0e3a021249de65e226ce712da6270",
+      "successPreservation": {
+        "checked": 283,
+        "regressed": [
+          "v2-heldout-scope-line"
+        ]
+      }
+    }
+  ],
+  "weightPreservation": {
+    "baselineManifestSha256": "fd6d94095f189fcf63a673013536a6950593bd92b4cff12e23076faa9a55ebb3",
+    "candidateManifestSha256": "099217b980a48b8e743a3c9506d1b32e1f373423e5d58ca30c51f488fa00e991",
+    "adapterTensors": 88,
+    "adapterChanges": [],
+    "frozenHeadTensors": 36,
+    "frozenHeadChanges": [],
+    "changedInsertionLengthTensors": [
+      "insert_length.bias",
+      "insert_length.weight"
+    ],
+    "newGateTensors": [
+      "gate_evidence.0.bias",
+      "gate_evidence.0.weight",
+      "gate_evidence.1.bias",
+      "gate_evidence.1.weight",
+      "gate_evidence.2.bias",
+      "gate_evidence.2.weight",
+      "gate_evidence.4.bias",
+      "gate_evidence.4.weight",
+      "gate_outcome.0.bias",
+      "gate_outcome.0.weight",
+      "gate_outcome.1.bias",
+      "gate_outcome.1.weight",
+      "gate_outcome.2.bias",
+      "gate_outcome.2.weight",
+      "gate_outcome.4.bias",
+      "gate_outcome.4.weight"
+    ]
+  },
+  "sourceVerification": {
+    "sourceFiles": 49,
+    "mismatches": [],
+    "previousCorpusSha256": "6ffce5439278df3f7fc834ef9fd77f6dcfd9c2d3e9c62f319619fbe741b43468"
+  },
+  "artifacts": {
+    "fullComparison": {
+      "path": "/home/coder/dwi-models/modernbert-v9-comparison.json",
+      "sha256": "527b31e54fd1e00fafa2787aea82a0d7a1e207f6dc901cfa1f83b069bee97e97"
+    },
+    "trainingAndTests": {
+      "path": "/home/coder/dwi-models/modernbert-v9-training-tests.log",
+      "sha256": "a1cd941d58a337c2d7898c173a1822372fc03172ebc7451879388b3c8c17cf47"
+    },
+    "runtimeTests": {
+      "path": "/home/coder/dwi-models/modernbert-gate-runtime-tests.log",
+      "sha256": "5d7f7805362f7bdd0b05d9fb0b83f2569db220870f5c8fdb582b05bf536760e6"
+    },
+    "dataset": {
+      "path": "/home/coder/dwi-models/modernbert-gates-v9-20261123-seeds.jsonl",
+      "sha256": "3bb908c17d95c3f6ff9b34d8a76f139885506cd181962c99220166af13c90821"
+    },
+    "weightPreservation": {
+      "path": "/home/coder/dwi-models/modernbert-v9-preservation.json",
+      "sha256": "9766d11d0314e96031c35b9eb4c1678c4a3842c0783c1548703c0d9e04659206"
+    },
+    "sourceVerification": {
+      "path": "/home/coder/dwi-models/modernbert-v9-source-verification.json",
+      "sha256": "95d71c87f5cf51d41dd590321f94e1765524551d52b723a3111e93b76ac0f1a3"
+    }
+  }
+}

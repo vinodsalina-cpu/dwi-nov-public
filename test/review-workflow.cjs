@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { setImmediate: tick } = require('node:timers/promises');
 const { ReviewWorkflow } = require('../out/core/review-workflow');
+const { replaceAll } = require('./helpers/model-result.cjs');
 
 const flagged = 'qxzv zqjx are my identifiers.';
 const revised = 'qxzv vqzx are my identifiers.';
@@ -26,6 +27,22 @@ function project() {
 	};
 	const act = (type, payload) => assert.equal(send(type, payload), 'accepted', type + ' from ' + flow.snapshot.phase);
 	return { flow, jobs, send, act };
+}
+
+async function resolveRewrite(session, text) {
+	const run = session.jobs.rewrite.at(-1);
+	run.resolve(replaceAll(run.input, text));
+	await finishWordingCheck(session);
+}
+
+async function finishWordingCheck({ flow, jobs }) {
+	await tick();
+	assert.equal(flow.snapshot.rewrite.review.status, 'checking');
+	const check = jobs.harper.at(-1);
+	assert.equal(check.input.text, flow.snapshot.rewrite.review.wording);
+	check.resolve({ ...check.input, findings: [] });
+	await tick();
+	assert.equal(flow.snapshot.rewrite.review.status, 'ready');
 }
 
 function findings(input) {
@@ -61,8 +78,7 @@ async function reach(session, phase) {
 		act('rewrite');
 		await tick();
 		if (phase !== 'rewriting') {
-			jobs.rewrite.at(-1).resolve('A proposal.');
-			await tick();
+			await resolveRewrite(session, 'A proposal.');
 			if (phase === 'confirmed') act('keep-draft', { proposalId: flow.snapshot.rewrite.id });
 		}
 	}
@@ -93,8 +109,13 @@ async function transitionMatrix() {
 	for (const [phase, valid] of Object.entries(allowed)) {
 		for (const command of commands) {
 			const session = project();
-			const { flow, jobs, send } = session;
+			const { flow, jobs, send, act } = session;
 			await reach(session, phase);
+			// Edited wording is checked first; the later command is the explicit approval.
+			if (phase === 'proposal' && command === 'confirm-rewrite') {
+				act('confirm-rewrite', { proposalId: flow.snapshot.rewrite.id, wording });
+				await finishWordingCheck(session);
+			}
 			const before = flow.snapshot;
 			if (command === 'edit' || (command === 'validate' && phase === 'draft')) {
 				// Sync and the advisory preview are observational commands in every phase.
@@ -217,14 +238,16 @@ async function asynchronousWorkflow() {
 	act('cancel');
 	act('rewrite');
 	await tick();
-	jobs.rewrite.at(-1).resolve('Current proposal.');
-	await tick();
-	abandoned.resolve('Outdated proposal.');
+	await resolveRewrite(session, 'Current proposal.');
+	abandoned.resolve(replaceAll(abandoned.input, 'Outdated proposal.'));
 	await tick();
 	assert.equal(flow.snapshot.rewrite.proposed, 'Current proposal.');
 	const proposalId = flow.snapshot.rewrite.id;
 	assert.equal(send('confirm-rewrite', { proposalId, wording: '  ' }), 'invalid');
 	assert.equal(send('keep-draft', { proposalId: proposalId + 1 }), 'blocked');
+	act('confirm-rewrite', { proposalId, wording });
+	assert.equal(flow.snapshot.workerInput, undefined, 'new human wording needs a completed check and another explicit confirmation');
+	await finishWordingCheck(session);
 	act('confirm-rewrite', { proposalId, wording });
 	const released = flow.snapshot;
 	assert.equal(released.workerInput.wording, wording);

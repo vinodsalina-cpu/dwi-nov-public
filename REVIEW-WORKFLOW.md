@@ -6,7 +6,7 @@ The first gate releases the exact source after Markov review. The second release
 
 | Priority | Failure in the incoming implementation | Resolution |
 | --- | --- | --- |
-| High | The initial sidebar script bound events to missing elements such as `#edit` before sending its first sync. The revised inline editor also needed a matching host protocol. The activation smoke test could pass with an unusable editor. | The batch loads the real provider HTML and shipped script and drives their controls through confirmation. |
+| High | The initial sidebar script bound events to missing elements such as `#edit` before sending its first sync. The revised inline editor also needed a matching host protocol. The activation smoke test could pass with an unusable editor. | The batch loads the real provider HTML and shipped script and drives the sidebar through mapping and revision. Host tests cover explicit release. |
 | High | Each resolved view owned its own abort controller while the request, Harper result and proposal were shared. Two views could start duplicate work on one revision. Even sync or a stale command could abort a valid job in that view. | One host workflow starts effects. Commands first check the current version and phase. Only the active job object can commit its completion. |
 | High | Keeping or revoking an approval changed readiness without changing the text revision. A same-revision action from another client could target a different decision or result. The client treated every snapshot as its pending acknowledgement. | Text revisions identify source coordinates. A separate monotonic version covers every committed transition. A request ID correlates replies within each view. Conflicting authors' text stays available for explicit resolution. |
 | High | Revoking a surviving approval after editing could submit the draft implicitly. Invalid edit coordinates could transfer an occurrence approval, and a term approval could carry an obsolete position. | Draft revocation preserves the explicit submission gate. Replaying validated changes and checking exact case-sensitive ASCII tokens determines which approvals survive. History restores the reviewed status and approvals together. |
@@ -44,7 +44,7 @@ A session starts in `draft` with empty text. The observable phase is the Markov 
 | `draft` | Entry minimums met | Run the entry check. Keep one editor visible. Editing supersedes the old result. A failed check allows retry. |
 | `draft` | Sidebar **Next** sends `start-review` after the entry check passes | Show step 2 with the reviewed source, including clean input. |
 | `text-review` | `edit`, `choose` or `validate` | Recheck the current revision. Show editable original spans and their replacement choices in one editor. A failed check allows `retry-text-review`. |
-| `text-review` | Sidebar **Rewrite** sends `rewrite-reviewed` after the review gate passes | Send the projected wording to Qwen. Preserve the marked-up review for revisits and show the proposal in step 3. |
+| `text-review` | Sidebar **Next** sends `use-reviewed-wording` after the review gate passes | Open Step 3 with the exact reviewed wording. Keep the marked-up review available through history. |
 | Any reached step | Select an available step number | Change the view and keyboard focus while retaining the active draft. |
 | Revisited input | **Next** on changed, eligible text followed by **Archive and continue** | Save the active timeline and reached steps in History. Begin step 2 on the new draft. |
 | `text-review` | Worker `next` with a checked, nonblank output and zero unresolved ranges | Apply the projected text as one history step and move to `ready`. |
@@ -63,7 +63,17 @@ A session starts in `draft` with empty text. The observable phase is the Markov 
 | `proposal` | `keep-draft` matches the proposal ID | `confirmed`, releasing the exact reviewed source |
 | `confirmed` | Read worker input for the current version | Return the release and stay in `confirmed` |
 
-Step 3 **Next** checks the exact rewrite editor text and opens step 4 with **Mapped**, **Needs revision**, or **Check failed**. The check uses the intent frame and shows ordered actions, scope, constraints, supporting wording, and unresolved points. This rates whether the wording can be mapped. It does not determine whether the task can be executed. **Back to rewrite** retains the wording, clears the result, and cancels any check in progress. The Block 3 check and its submitted wording are held in the extension session and do not create a worker release.
+### Block 3 and the editable semantic mapping
+
+1. After Block 2 clears its review gate, **Next** opens the exact reviewed wording in Step 3. Expand **Input** to use Rewrite or History.
+2. Open **Mappings** to review the parsed fields, or select **Next** to continue with the current wording. Both use the checked wording and the bundled encoder.
+3. Step 4 presents one unresolved question and its source quote at a time. **Next** saves the answer against that question in this mapping. Revisiting the same wording restores submitted answers. Changed wording gets a fresh check.
+4. The final prompt opens directly when no question remains. Explicit target paths can replace a source-backed target. Other answers remain attached to their questions. **Review details** exposes the mapping and lets the developer revise answers. **Copy prompt** copies exactly the visible prompt. **Back to revise** is available throughout.
+
+**Manual QA order.** Compare a single action, an ordered request with constraints, and an ambiguous request. Expand the details to compare supporting quotes. Save one edited field and check the summary, then return to the wording while a fresh check is running.
+
+
+**Runtime packaging.** The VSIX bundles the pinned v13 FP32 ONNX graphs, tokenizer and CPU native libraries for its build target. Builders supply the verified graph directory through `DWI_ONNX_GRAPHS` and the checkpoint location through `DWI_BUILD_CHECKPOINT` when it differs from the default. The bundler checks each model artifact's SHA-256 before packaging. VS Code starts one offline Node worker on demand and disposes it at extension shutdown. Python remains available for checkpoint training, export and parity tests.
 
 ### Rules shared by phases
 
@@ -76,7 +86,7 @@ Step 3 **Next** checks the exact rewrite editor text and opens step 4 with **Map
 | Cancellation and lifecycle | `cancel` is valid in either busy phase. An accepted source or approval change also invalidates that job. Losing the last observer cancels pending work. Disposing one of several views leaves the other observers active. |
 | Stale, unavailable, malformed or late input | A mutation requires the current version and revision. A conflicting version returns `stale`. A valid command with a closed guard returns `blocked`. Invalid commands or payloads return `invalid`. Late adapter results are discarded. None of these paths starts or cancels a job. |
 
-Every phase is reachable through the public command interface. The worker-command matrix constructs its eight phases, including both busy phases with a deliberately outstanding operation. All phases admit a changed source edit. Review can repeat while the author changes or keeps words. Undo, redo, cancellation and retry can revisit earlier phases by user choice. There is no automatic retry cycle. A stalled asynchronous Harper call releases its queue slot after 30 seconds. Qwen uses a 60-second transport deadline. Synchronous WASM on the extension-host thread must yield before JavaScript can process a timer or cancellation.
+Every phase is reachable through the public command interface. The worker-command matrix constructs its eight phases, including both busy phases with a deliberately outstanding operation. All phases admit a changed source edit. Review can repeat while the author changes or keeps words. Undo, redo, cancellation and retry can revisit earlier phases by user choice. There is no automatic retry cycle. A stalled asynchronous Harper call releases its queue slot after 30 seconds. The packaged ModernBERT worker has a 120-second request deadline. Synchronous WASM on the extension-host thread must yield before JavaScript can process a timer or cancellation.
 
 ## Worker UI contract
 

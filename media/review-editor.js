@@ -50,6 +50,19 @@
 	let archiveRequest;
 	const visibleEditor = () => [editor, source, stagedInput, rewriteText].find(field => !field.hidden);
 	const currentWording = () => wordingDrafts.find(item => sameProposal(item, snapshot?.rewrite));
+	// Textareas normalize CRLF on read. Until an input event, keep the host's exact string.
+	const displayedWording = () => snapshot?.rewrite?.confirmed ?? currentWording()?.wording ??
+		snapshot?.rewrite?.checkedWording ?? snapshot?.rewrite?.proposed ?? '';
+	let previewRequested = pageStep === 4;
+	const updateMapping = createMappingEditor({postMessage(message) {
+		if (message.type === 'save-mapping' || message.type === 'answer-question') send(message.type, message);
+		else vscode.postMessage(message);
+	}});
+	const reviewTree = createReviewTree({
+		snapshot: () => snapshot, wording: displayedWording,
+		revisions: () => currentWording()?.undo ?? [],
+		post: message => vscode.postMessage(message), send, saveWording: exact => saveWording(undefined, exact), refresh: render,
+	});
 	const revisitingInput = () => pageStep === 1 && reached >= 2;
 	const editingInput = () => revisitingInput() && stagedInput.value !== snapshot.input;
 	let listedBranches = [];
@@ -154,6 +167,11 @@
 				mark.textContent = word;
 				annotation.append(mark);
 			} else {
+				if (issue.minor) {
+					annotation.classList.add('minor-correction');
+					annotation.title = 'Minor correction';
+					stop.setAttribute('aria-label', 'Review minor correction: ' + (word || 'insertion') + ' → ' + (issue.replacement || 'delete'));
+				}
 				const original = document.createElement('del');
 				original.textContent = word;
 				const candidate = document.createElement('span');
@@ -253,11 +271,18 @@
 		if (issue.replacement !== undefined && !candidates.includes(issue.replacement)) candidates.unshift(issue.replacement);
 		selected = candidates.indexOf(desiredChoice?.value ?? issue.replacement);
 		if (selected < 0 && candidates.length) selected = 0;
+		const scores = candidates.map(value => issue.candidateContextScores?.[value]);
+		const bestScore = Math.max(...scores.filter(Number.isFinite));
 		ribbon.replaceChildren(...candidates.map((value, index) => {
 			const button = document.createElement('button'), label = document.createElement('span');
 			button.type = 'button'; button.tabIndex = -1;
 			label.textContent = value || '∅';
 			button.title = value || 'Remove text';
+			if (Number.isFinite(scores[index])) {
+				// Nearby scores retain similar fills, even when their list positions differ.
+				const emphasis = 100 * Math.exp((scores[index] - bestScore) / 2.5);
+				button.style.setProperty('--candidate-emphasis', emphasis.toFixed(1) + '%');
+			}
 			button.append(label);
 			button.addEventListener('click', () => pickCandidate(index));
 			return button;
@@ -270,7 +295,8 @@
 		const buttons = [...ribbon.children], current = buttons[selected];
 		for (const button of buttons) button.hidden = false;
 		const widthOf = button => button.firstElementChild.offsetWidth + 8;
-		const width = current ? Math.max(candidates.length > 1 ? 256 : 152, widthOf(current) + 138) : 152;
+		$('apply-candidate').disabled = !current;
+		const width = current ? Math.max(candidates.length > 1 ? 256 : 200, widthOf(current) + 185) : 200;
 		panel.style.width = Math.min(width, 320) + 'px';
 		const room = ribbon.clientWidth;
 		let available = room - (current ? widthOf(current) : 0);
@@ -339,7 +365,7 @@
 		$('history').disabled = !snapshot || !(listedBranches.length || snapshot.approvals.length || snapshot.history.canRestore);
 		editor.disabled = !snapshot;
 		editor.readOnly = Boolean(pending && pending.type !== 'edit');
-		$('review').disabled = blocked || (revisitingInput() ? editingInput() && !inputCheck?.canNext : !snapshot?.canNext);
+		$('review').disabled = blocked || (pageStep === 2 ? checking() || (!snapshot?.rewrite && snapshot?.batch && !snapshot.canNext && snapshot.batch.status !== 'failed') : revisitingInput() ? editingInput() && !inputCheck?.canNext : !snapshot?.canNext);
 		stagedInput.readOnly = Boolean(pending);
 		if (revisitingInput() || pageStep === 3) {
 			const copy = snapshot?.phase === 'proposal' ? currentWording() : undefined;
@@ -348,19 +374,19 @@
 		}
 		const editable = editor.readOnly ? 'false' : 'plaintext-only';
 		if (source.getAttribute('contenteditable') !== editable) source.setAttribute('contenteditable', editable);
-		$('rewrite').disabled = blocked || checking() || (!snapshot?.rewrite && snapshot?.batch && !snapshot.canNext);
-		$('cancel').disabled = blocked;
-		$('check-mapping').disabled = blocked || snapshot?.phase !== 'proposal' || !rewriteText.value.trim();
+		const checkingWording = snapshot?.rewrite?.review.status === 'checking';
+		$('check-mapping').disabled = blocked || reviewTree.editing() || snapshot?.phase !== 'proposal' || checkingWording || !displayedWording().trim();
 		$('mapping-back').disabled = $('retry-mapping').disabled = blocked;
 
 		$('approvals').inert = $('branches').inert = blocked;
 	}
 	function send(type, payload = {}) {
 		if (pending || (!snapshot && type !== 'sync')) return;
-		if (active >= 0 && panel.contains(document.activeElement) && (type === 'validate' || (type === 'choose' && payload.custom))) {
+		const committingWord = type === 'choose' && (payload.apply || payload.custom);
+		if (active >= 0 && panel.contains(document.activeElement) && (type === 'validate' || committingWord)) {
 			returnToFlag = {start: issues[active].start, branch: viewedBranch, text: snapshot.text};
 		}
-		if (type !== 'choose' || payload.custom) closeIssue();
+		if (type !== 'choose' || committingWord) closeIssue();
 		// Correlate only our acknowledgements; worker broadcasts can arrive between them.
 		pending = {type, requestId: ++requestId, text: editor.value, version: snapshot?.version, backStep: payload.backStep};
 		rememberPendingDraft();
@@ -463,47 +489,14 @@
 	}
 	for (const step of [1, 2, 3, 4]) $('step-' + step).addEventListener('click', () => selectStep(step));
 
-	function renderMapping(mapping) {
-		const status = $('mapping-status'), details = $('mapping-details');
-		details.replaceChildren();
-		status.textContent = {checking: 'Checking mapping…', mapped: 'Mapped', 'needs-revision': 'Needs revision',
-			failed: 'Check failed'}[mapping.status];
-		const paragraph = text => {
-			const item = document.createElement('p');
-			item.textContent = text;
-			details.append(item);
-		};
-		if (mapping.status === 'failed') return paragraph(mapping.message);
-		if (!mapping.frame) return;
-		const list = (label, values, ordered = false) => {
-			if (!values.length) return;
-			const heading = document.createElement('h3');
-			heading.textContent = label;
-			const items = document.createElement(ordered ? 'ol' : 'ul');
-			for (const value of values) {
-				const item = document.createElement('li');
-				item.textContent = value;
-				items.append(item);
-			}
-			details.append(heading, items);
-		};
-		const {frame} = mapping;
-		paragraph('Intent: ' + frame.root_intent.replaceAll('_', ' '));
-		const unresolved = frame.unresolved.length ? frame.unresolved : mapping.status === 'needs-revision' ?
-			[frame.task_intents.length ? 'The wording needs more context.' : 'The wording does not identify a requested action.'] : [];
-		list('Unresolved', unresolved);
-		list('Actions', frame.actions.map((action, index) => frame.task_intents[index] + ' · ' + action), true);
-		list('Scope', frame.scope);
-		list('Constraints', frame.constraints);
-		list('Supporting wording', frame.evidence);
-	}
 
 	function render() {
 		const { phase, batch, rewrite, history, mapping } = snapshot;
-		const last = mapping ? 4 : rewrite ? 3 : batch?.expanded || ['ready','harper-reviewed','checking-harper','rewriting'].includes(phase) ? 2 : 1;
+		const last = mapping && previewRequested ? 4 : rewrite ? 3 : batch?.expanded || ['ready','harper-reviewed','checking-harper','rewriting'].includes(phase) ? 2 : 1;
 		const switched = history.activeBranch !== viewedBranch;
 		const advance = reached !== undefined && last > reached && pageStep === reached;
 		if (switched || advance) pageStep = last;
+		if (!mapping && !pending) previewRequested = false;
 		pageStep = Math.min(pageStep, last);
 		if (switched) inputCheck = undefined;
 		viewedBranch = history.activeBranch;
@@ -518,38 +511,37 @@
 		editor.hidden = pageStep !== 1 || revisitingInput();
 		stagedInput.hidden = !revisitingInput();
 		source.hidden = pageStep !== 2;
-		rewriteText.hidden = pageStep !== 3;
+		document.querySelector('.workbench').classList.toggle('step-three', pageStep >= 3);
 		mappingReview.hidden = pageStep !== 4;
-		$('tools').hidden = $('draft-info').hidden = pageStep === 4;
-		if (pageStep === 4 && mapping) renderMapping(mapping);
+		$('copy-prompt').hidden = pageStep !== 4 || !snapshot.preview || !$('clarify').hidden || snapshot.preview.text === undefined;
+		$('tools').hidden = $('draft-info').hidden = pageStep >= 3;
 		const working = inputVersions[viewedBranch];
 		if (revisitingInput()) {
 			const text = working?.base === snapshot.input ? working.text : snapshot.input;
 			if (stagedInput.value !== text) stagedInput.value = text;
 			if (editingInput() && (!inputCheck || inputCheck.text !== text)) stageInput();
 		}
+		reviewTree.render(snapshot, pageStep === 3, !!pending);
 		if (rewrite) {
 			const local = currentWording();
 			if (local && local.wording === rewrite.confirmed) removeWording(local);
-			const wording = rewrite.confirmed ?? currentWording()?.wording ?? rewrite.checkedWording ?? rewrite.proposed;
-			if (rewriteText.value !== wording) rewriteText.value = wording;
+			const wording = displayedWording();
+			if (rewriteText.value !== wording && rewriteText.value !== wording.replace(/\r\n?/g, '\n')) rewriteText.value = wording;
 			rewriteText.readOnly = rewrite.confirmed !== undefined;
 		}
-		$('review').hidden = pageStep !== 1;
-		$('review').title = 'Review suggested edits';
-		$('rewrite').hidden = pageStep !== 2 || phase === 'rewriting';
+		$('review').hidden = pageStep > 2;
+		$('review').title = pageStep === 2 ? 'Continue with reviewed wording' : 'Review suggested edits';
 		$('check-mapping').hidden = pageStep !== 3 || phase !== 'proposal';
 		$('mapping-back').hidden = pageStep !== 4;
 		$('retry-mapping').hidden = pageStep !== 4 || mapping?.status !== 'failed';
-		$('cancel').hidden = pageStep !== 2 || !checking();
-		$('retry').hidden = editingInput() ? inputCheck?.entryStatus !== 'failed' :
-			batch?.status !== 'failed' && snapshot.entryStatus !== 'failed';
+		$('retry').hidden = pageStep === 2 || (editingInput() ? inputCheck?.entryStatus !== 'failed' :
+			batch?.status !== 'failed' && snapshot.entryStatus !== 'failed');
 		const statuses = { 'checking-harper': 'Checking text…', rewriting: 'Rewriting…' };
 		const notice = snapshot.notice === 'Wording confirmed.' ? '' : snapshot.notice;
 		$('notice').textContent = editingInput() ? inputCheck?.notice ?? '' : revisitingInput() ? '' :
 			notice || (batch?.status === 'checking' && !batch.expanded ? 'Checking text…' : statuses[phase]) || '';
 		document.querySelector('.workbench').dataset.mode = phase;
-		document.querySelector('.sheet').setAttribute('aria-busy', String(batch?.status === 'checking' || phase === 'rewriting'));
+		document.querySelector('.sheet').setAttribute('aria-busy', String(batch?.status === 'checking' || phase === 'rewriting' || rewrite?.review.status === 'checking'));
 		if (pageStep === 2 && !composing) {
 			if (editor.value === snapshot.text && paintedVersion !== snapshot.version && batch?.status === 'ready') {
 				drawIssues(batch.issues);
@@ -626,6 +618,8 @@
 			}
 			return;
 		}
+		if (data?.type === 'copy-result') { updateMapping(data); return; }
+		if (data?.type === 'input-highlights') { reviewTree.highlights(data); return; }
 		if (data?.type === 'input-preview') {
 			if (!snapshot || data.id !== inputCheck?.id || data.branch !== viewedBranch || data.base !== snapshot.input) return;
 			if (inputCheck.action && data.text !== stagedInput.value) {
@@ -642,6 +636,7 @@
 		const action = pending && data.requestId === pending.requestId ? pending : undefined;
 		if (!action && snapshot && data.version <= snapshot.version) return;
 		if (action) {
+			reviewTree.result(action.type,data.status);
 			if (action.type === 'choose' && data.status !== 'accepted') closeIssue();
 			clearTimeout(ackTimer);
 			pending = undefined;
@@ -649,6 +644,9 @@
 		if (!snapshot || data.version >= snapshot.version) {
 			snapshot = action?.type === 'edit' && data.status === 'stale' ? {...data, notice: undefined} : data;
 		}
+		updateMapping({...snapshot, summary:snapshot.sections,
+			proposalId:snapshot.rewrite?.id, wording:snapshot.rewrite?.checkedWording,
+			result:action && ['save-mapping','answer-question'].includes(action.type) ? data : undefined});
 		if (recoveredDraft !== undefined) {
 			editor.value = recoveredDraft;
 			recoveredDraft = undefined;
@@ -697,6 +695,10 @@
 	});
 	function review() {
 		if ($('review').disabled || $('review').hidden) return;
+		if (pageStep === 2) {
+			if (snapshot.rewrite) return selectStep(3);
+			return send(snapshot.batch?.status === 'failed' ? 'retry-text-review' : 'use-reviewed-wording');
+		}
 		if (!revisitingInput()) return send('start-review');
 		if (!editingInput()) return selectStep(2);
 		archiveRequest = {version: snapshot.version, text: stagedInput.value, key: inputVersions[viewedBranch].key, previewId: inputCheck.id};
@@ -843,6 +845,12 @@
 	});
 	$('previous').addEventListener('click', () => cycleCandidate(-1));
 	$('next').addEventListener('click', () => cycleCandidate(1));
+	$('apply-candidate').addEventListener('click', () => {
+		const issue = issues[active], replacement = candidates[selected];
+		if (issue && replacement !== undefined) {
+			applyWordAction('choose', {start: issue.start, end: issue.end, replacement, apply: true});
+		}
+	});
 	$('custom').addEventListener('click', () => setCustom(true));
 	$('back').addEventListener('click', () => { setCustom(false); fitRibbon(); $('custom').focus(); });
 	function reportClippedReplacement() {
@@ -901,9 +909,14 @@
 	}
 	$('review').addEventListener('click', review);
 	$('retry').addEventListener('click', () => editingInput() ? stageInput('retry-text-review') : send('retry-text-review'));
-	$('cancel').addEventListener('click', () => send('cancel'));
-	$('rewrite').addEventListener('click', () => snapshot.rewrite ? selectStep(3) : send(snapshot.batch ? 'rewrite-reviewed' : 'rewrite'));
-	$('check-mapping').addEventListener('click', () => send('check-mapping', {proposalId: snapshot.rewrite.id, wording: rewriteText.value}));
+	$('check-mapping').addEventListener('click', () => {
+		if ($('check-mapping').disabled) return;
+		previewRequested = true;
+		if (snapshot.mapping && snapshot.rewrite.checkedWording === displayedWording() && snapshot.mapping.status !== 'failed') {
+			pageStep = 4; render(); return;
+		}
+		send('check-mapping', {proposalId: snapshot.rewrite.id, wording: displayedWording()});
+	});
 	$('retry-mapping').addEventListener('click', () => send('check-mapping', {proposalId: snapshot.rewrite.id, wording: snapshot.rewrite.checkedWording}));
 	$('mapping-back').addEventListener('click', () => selectStep(3));
 	$('cancel-archive').addEventListener('click', () => archiveDialog.close());
@@ -915,18 +928,19 @@
 		}
 	});
 	archiveDialog.addEventListener('close', () => { if (!archiveDialog.open) archiveRequest = undefined; });
-	function saveWording(action) {
+	function saveWording(action, exact) {
 		if (snapshot.phase !== 'proposal') return;
 		const proposal = snapshot.rewrite;
 		const prior = currentWording();
 		const before = prior?.wording ?? proposal.checkedWording ?? proposal.proposed;
 		const undo = [...(prior?.undo ?? [])], redo = [...(prior?.redo ?? [])];
-		if (action === 'undo' && undo.length) { redo.push(before); rewriteText.value = undo.pop(); }
-		else if (action === 'redo' && redo.length) { undo.push(before); rewriteText.value = redo.pop(); }
-		else if (before !== rewriteText.value) { undo.push(before); redo.length = 0; }
+		let wording;
+		if (action === 'undo' && undo.length) { redo.push(before); wording = undo.pop(); rewriteText.value = wording; }
+		else if (action === 'redo' && redo.length) { undo.push(before); wording = redo.pop(); rewriteText.value = wording; }
+		else if (before !== (exact ?? rewriteText.value)) { undo.push(before); redo.length = 0; wording = exact ?? rewriteText.value; }
 		else return;
 		wordingDrafts = wordingDrafts.filter(item => !sameProposal(item, proposal));
-		wordingDrafts.push({id: proposal.id, source: proposal.text, proposed: proposal.proposed, wording: rewriteText.value, undo, redo});
+		wordingDrafts.push({id: proposal.id, source: proposal.text, proposed: proposal.proposed, wording, undo, redo});
 		rememberPendingDraft();
 		controls();
 	}
@@ -1025,12 +1039,12 @@
 		if (event.newState === 'open') { closeIssue(); closeActionMenu(); }
 	});
 	document.querySelector('.writing').addEventListener('beforeinput', e => {
-		if (!['historyUndo','historyRedo'].includes(e.inputType)) return;
+		if (mappingReview.contains(e.target) || $('tree-mappings').contains(e.target) || !['historyUndo','historyRedo'].includes(e.inputType)) return;
 		e.preventDefault();
 		history(e.inputType === 'historyUndo' ? 'undo' : 'redo');
 	});
 	document.querySelector('.writing').addEventListener('keydown', e => {
-		if (!(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing) return;
+		if (mappingReview.contains(e.target) || $('tree-mappings').contains(e.target) || !(e.metaKey || e.ctrlKey) || e.altKey || e.isComposing) return;
 		const key = e.key.toLowerCase();
 		if (key === 'enter' && !$('review').hidden) { e.preventDefault(); review(); }
 		else if (key === 'z' || (key === 'y' && e.ctrlKey)) {

@@ -28,12 +28,18 @@
           "id": "dwiNov.home",
           "name": "Dwi Nov",
           "type": "webview",
-          "when": "!dwiNov.settingsTree"
+          "when": "!dwiNov.settingsTree && !dwiNov.projectContextOpen"
         },
         {
           "id": "dwiNov.settings",
           "name": "Settings",
-          "when": "dwiNov.settingsTree"
+          "when": "dwiNov.settingsTree && !dwiNov.projectContextOpen"
+        },
+        {
+          "id": "dwi.projectContext",
+          "name": "Project Context",
+          "type": "webview",
+          "when": "dwiNov.projectContextOpen"
         }
       ]
     },
@@ -41,6 +47,11 @@
       {
         "command": "dwiNov.open",
         "title": "Dwi Nov: Open"
+      },
+      {
+        "command": "dwiNov.contextSources",
+        "title": "Context Sources",
+        "category": "Dwi Nov"
       },
       {
         "command": "dwiNov.returnToDraft",
@@ -55,6 +66,11 @@
     ],
     "menus": {
       "view/title": [
+        {
+          "command": "dwiNov.contextSources",
+          "when": "view == dwiNov.home",
+          "group": "context"
+        },
         {
           "command": "dwiNov.returnToDraft",
           "when": "view == dwiNov.settings",
@@ -108,24 +124,37 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./",
-    "watch": "tsc --watch -p ./",
+    "vscode:prepublish": "npm run compile && node scripts/bundle-onnx.cjs",
+    "compile": "tsc -p ./ && node scripts/bundle-project-context.cjs",
+    "watch": "node scripts/bundle-project-context.cjs && tsc --watch -p ./",
     "test": "npm run compile && vscode-test",
-    "test:review": "npm run compile && node test/request-review.cjs",
+    "test:review": "npm run compile && node --test test/edit-contract.cjs test/rewrite-contract.cjs test/context-sources.cjs && node test/request-review.cjs",
+    "test:contract": "npm run compile && node --test test/edit-contract.cjs",
+    "test:project-context": "node scripts/bundle-project-context.cjs --tests && node --test \"out/project-context/test/*.test.mjs\"",
+    "test:modernbert": "npm run compile && node prototypes/modernbert/test-runner.cjs",
     "package": "vsce package --allow-missing-repository --out dwi-nov.vsix"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
     "@types/node": "22.x",
+    "@types/react": "18.3.31",
+    "@types/react-dom": "18.3.7",
     "@types/vscode": "1.109.0",
     "@vscode/test-cli": "^0.0.12",
     "@vscode/test-electron": "^2.5.2",
     "@vscode/vsce": "^4.1.1",
+    "esbuild": "0.28.2",
     "linkedom": "0.18.15",
-    "typescript": "^5.8.3"
+    "lucide-react": "0.468.0",
+    "onnxruntime-node": "1.24.3",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "tokenizers": "0.23.2",
+    "typescript": "^5.8.3",
+    "zod": "4.6.7"
   },
   "dependencies": {
+    "diff": "7.0.0",
     "harper.js": "file:vendor/harper.js-3.3.0.tgz",
     "pino": "10.4.0"
   }

@@ -1,0 +1,6 @@
+# CPU development recipe; install into an isolated environment, not the host Python.
+torch==2.9.1
+transformers==4.57.3
+peft==0.18.0
+safetensors==0.7.0
+tokenizers==0.22.1

@@ -1,0 +1,862 @@
+{
+  "date": "2026-11-24",
+  "macVSIX": {
+    "sha256": "1a55761b42879c56be7c662a1382c4d0d452235f799f30feedf444227a7c61b0",
+    "platform": "darwin-arm64",
+    "installation": "Isolated macOS QA profile. Runtime reused from previous native package. No host project tests."
+  },
+  "linuxVSIX": {
+    "sha256": "873a8485c481747f85ac51709777d536946c2320db2cd3749c343325a6f7e7cf",
+    "extension": "dwi-nov.dwi-nov@0.1.0",
+    "checkpointManifestSha256": "7170e3e40b7cebc34b3c5f3cf43057b38f459d20db923432d3feb9855838e369"
+  },
+  "stages": [
+    "Add CSV export to the billing page. Use the existing invoice API to export every page of results. Keep the current filters and column order.",
+    "Exclude archived invoices unless the user selects them. Let the user cancel a running export. If a page fails, retry it without duplicating rows.",
+    "Before release, verify a filtered export spans two pages and keeps column order. Verify cancellation stops the download and leaves the filters intact."
+  ],
+  "productionPath": "createRewriteRequest → packaged ModernBertWorker.parse → applyEditResult → mapWithModernBert → mappingSections / promptPreview",
+  "formatterControls": [
+    {
+      "text": "Run the formatter.",
+      "raw": "unchanged",
+      "nodes": [
+        {
+          "id": "n0",
+          "role": "action",
+          "quotes": [
+            "Run"
+          ]
+        },
+        {
+          "id": "n1",
+          "role": "target",
+          "quotes": [
+            "formatter"
+          ]
+        }
+      ],
+      "summary": {
+        "objective": [
+          "Run formatter"
+        ],
+        "requirements": [],
+        "unresolved": []
+      },
+      "previewExact": true
+    },
+    {
+      "text": "Run the formatter on changed files.",
+      "raw": "unchanged",
+      "nodes": [
+        {
+          "id": "n0",
+          "role": "action",
+          "quotes": [
+            "Run"
+          ]
+        },
+        {
+          "id": "n1",
+          "role": "target",
+          "quotes": [
+            "form"
+          ]
+        }
+      ],
+      "summary": {
+        "objective": [
+          "Run form"
+        ],
+        "requirements": [],
+        "unresolved": []
+      },
+      "previewExact": true
+    },
+    {
+      "text": "Format changed files if tests pass, except for generated files.",
+      "raw": "unchanged",
+      "nodes": [
+        {
+          "id": "n0",
+          "role": "action",
+          "quotes": [
+            "Format"
+          ]
+        },
+        {
+          "id": "n1",
+          "role": "action",
+          "quotes": [
+            "changed"
+          ]
+        },
+        {
+          "id": "n2",
+          "role": "condition",
+          "quotes": [
+            "if tests pass"
+          ]
+        }
+      ],
+      "summary": {
+        "objective": [
+          "Format",
+          "changed"
+        ],
+        "requirements": [
+          "if tests pass"
+        ],
+        "unresolved": []
+      },
+      "previewExact": true
+    },
+    {
+      "text": "If tests pass, run the formatter on changed files, except for generated files.",
+      "raw": "unchanged",
+      "nodes": [
+        {
+          "id": "n2",
+          "role": "condition",
+          "quotes": [
+            "If tests pass"
+          ]
+        },
+        {
+          "id": "n0",
+          "role": "action",
+          "quotes": [
+            "run"
+          ]
+        },
+        {
+          "id": "n1",
+          "role": "target",
+          "quotes": [
+            "form"
+          ]
+        }
+      ],
+      "summary": {
+        "objective": [
+          "run form"
+        ],
+        "requirements": [
+          "If tests pass"
+        ],
+        "unresolved": []
+      },
+      "previewExact": true
+    }
+  ],
+  "installedTraces": [
+    {
+      "text": "Run the formatter on changed files if tests pass, except for generated files.",
+      "raw": "unchanged",
+      "nodes": [
+        {
+          "id": "n0",
+          "role": "action",
+          "quotes": [
+            "Run"
+          ]
+        },
+        {
+          "id": "n1",
+          "role": "target",
+          "quotes": [
+            "form"
+          ]
+        },
+        {
+          "id": "n2",
+          "role": "condition",
+          "quotes": [
+            "if tests pass"
+          ]
+        }
+      ],
+      "summary": {
+        "objective": [
+          "Run form"
+        ],
+        "requirements": [
+          "if tests pass"
+        ],
+        "unresolved": []
+      },
+      "previewExact": true
+    },
+    {
+      "text": "Add CSV export to the billing page. Use the existing invoice API to export every page of results. Keep the current filters and column order.",
+      "raw": "unchanged",
+      "nodes": [
+        {
+          "id": "n0",
+          "role": "action",
+          "quotes": [
+            "Add"
+          ]
+        },
+        {
+          "id": "n4",
+          "role": "target",
+          "quotes": [
+            "billing"
+          ]
+        },
+        {
+          "id": "n1",
+          "role": "action",
+          "quotes": [
+            "Use"
+          ]
+        },
+        {
+          "id": "n5",
+          "role": "target",
+          "quotes": [
+            "invoice"
+          ]
+        },
+        {
+          "id": "n6",
+          "role": "target",
+          "quotes": [
+            "API"
+          ]
+        },
+        {
+          "id": "n2",
+          "role": "action",
+          "quotes": [
+            "export"
+          ]
+        },
+        {
+          "id": "n7",
+          "role": "target",
+          "quotes": [
+            "results"
+          ]
+        },
+        {
+          "id": "n3",
+          "role": "action",
+          "quotes": [
+            "Keep"
+          ]
+        },
+        {
+          "id": "n8",
+          "role": "target",
+          "quotes": [
+            "current"
+          ]
+        },
+        {
+          "id": "n9",
+          "role": "target",
+          "quotes": [
+            "filters"
+          ]
+        },
+        {
+          "id": "n10",
+          "role": "target",
+          "quotes": [
+            "column"
+          ]
+        },
+        {
+          "id": "n11",
+          "role": "target",
+          "quotes": [
+            "order"
+          ]
+        }
+      ],
+      "summary": {
+        "objective": [
+          "Add, Use, export, and Keep — column, order, billing, invoice, API, results, current, filters"
+        ],
+        "requirements": [],
+        "unresolved": [
+          "Which file or component is the target?"
+        ]
+      },
+      "pending": {
+        "id": "q0",
+        "question": "Which file or component is the target?",
+        "quotes": [
+          "page"
+        ],
+        "range": {
+          "start": 81,
+          "end": 85
+        }
+      },
+      "previewExact": false
+    },
+    {
+      "text": "Add CSV export to the billing page. Use the existing invoice API to export every page of results. Keep the current filters and column order.\n\nExclude archived invoices unless the user selects them. Let the user cancel a running export. If a page fails, retry it without duplicating rows.",
+      "raw": "unchanged",
+      "nodes": [
+        {
+          "id": "n0",
+          "role": "action",
+          "quotes": [
+            "Add"
+          ]
+        },
+        {
+          "id": "n9",
+          "role": "target",
+          "quotes": [
+            "billing"
+          ]
+        },
+        {
+          "id": "n1",
+          "role": "action",
+          "quotes": [
+            "Use"
+          ]
+        },
+        {
+          "id": "n10",
+          "role": "target",
+          "quotes": [
+            "invoice API"
+          ]
+        },
+        {
+          "id": "n2",
+          "role": "action",
+          "quotes": [
+            "export"
+          ]
+        },
+        {
+          "id": "n11",
+          "role": "target",
+          "quotes": [
+            "page"
+          ]
+        },
+        {
+          "id": "n12",
+          "role": "target",
+          "quotes": [
+            "results"
+          ]
+        },
+        {
+          "id": "n3",
+          "role": "action",
+          "quotes": [
+            "Keep"
+          ]
+        },
+        {
+          "id": "n13",
+          "role": "target",
+          "quotes": [
+            "current"
+          ]
+        },
+        {
+          "id": "n14",
+          "role": "target",
+          "quotes": [
+            "filters"
+          ]
+        },
+        {
+          "id": "n15",
+          "role": "target",
+          "quotes": [
+            "column"
+          ]
+        },
+        {
+          "id": "n16",
+          "role": "target",
+          "quotes": [
+            "order"
+          ]
+        },
+        {
+          "id": "n4",
+          "role": "action",
+          "quotes": [
+            "Exclude"
+          ]
+        },
+        {
+          "id": "n21",
+          "role": "exception",
+          "quotes": [
+            " archived"
+          ]
+        },
+        {
+          "id": "n17",
+          "role": "target",
+          "quotes": [
+            "invoices"
+          ]
+        },
+        {
+          "id": "n19",
+          "role": "condition",
+          "quotes": [
+            "unless"
+          ]
+        },
+        {
+          "id": "n20",
+          "role": "condition",
+          "quotes": [
+            "selects"
+          ]
+        },
+        {
+          "id": "n5",
+          "role": "action",
+          "quotes": [
+            "Let"
+          ]
+        },
+        {
+          "id": "n6",
+          "role": "action",
+          "quotes": [
+            "cancel"
+          ]
+        },
+        {
+          "id": "n18",
+          "role": "target",
+          "quotes": [
+            "page"
+          ]
+        },
+        {
+          "id": "n7",
+          "role": "action",
+          "quotes": [
+            "retry"
+          ]
+        },
+        {
+          "id": "n8",
+          "role": "action",
+          "quotes": [
+            "duplic"
+          ]
+        }
+      ],
+      "summary": {
+        "objective": [
+          "Add, Use, export, Keep, Exclude, Let, cancel, retry, and duplic — invoice API, page, results, current, filters, column, order, invoices, billing"
+        ],
+        "requirements": [
+          "Exclude before export",
+          "Exclude before retry",
+          "Exclude before duplic",
+          "unless",
+          "Condition: selects",
+          "Except: archived"
+        ],
+        "unresolved": [
+          "Which file or component is the target?",
+          "Which condition must be satisfied?"
+        ]
+      },
+      "pending": {
+        "id": "q0",
+        "question": "Which file or component is the target?",
+        "quotes": [
+          "page"
+        ],
+        "range": {
+          "start": 81,
+          "end": 85
+        }
+      },
+      "previewExact": false
+    },
+    {
+      "text": "Add CSV export to the billing page. Use the existing invoice API to export every page of results. Keep the current filters and column order.\n\nExclude archived invoices unless the user selects them. Let the user cancel a running export. If a page fails, retry it without duplicating rows.\n\nBefore release, verify a filtered export spans two pages and keeps column order. Verify cancellation stops the download and leaves the filters intact.",
+      "raw": "unchanged",
+      "nodes": [
+        {
+          "id": "n0",
+          "role": "action",
+          "quotes": [
+            "Add"
+          ]
+        },
+        {
+          "id": "n8",
+          "role": "target",
+          "quotes": [
+            "billing"
+          ]
+        },
+        {
+          "id": "n1",
+          "role": "action",
+          "quotes": [
+            "Use"
+          ]
+        },
+        {
+          "id": "n9",
+          "role": "target",
+          "quotes": [
+            "existing"
+          ]
+        },
+        {
+          "id": "n10",
+          "role": "target",
+          "quotes": [
+            "invoice API"
+          ]
+        },
+        {
+          "id": "n2",
+          "role": "action",
+          "quotes": [
+            "export"
+          ]
+        },
+        {
+          "id": "n11",
+          "role": "target",
+          "quotes": [
+            "page"
+          ]
+        },
+        {
+          "id": "n12",
+          "role": "target",
+          "quotes": [
+            "results"
+          ]
+        },
+        {
+          "id": "n3",
+          "role": "action",
+          "quotes": [
+            "Keep"
+          ]
+        },
+        {
+          "id": "n13",
+          "role": "target",
+          "quotes": [
+            "current filters"
+          ]
+        },
+        {
+          "id": "n14",
+          "role": "target",
+          "quotes": [
+            "column order"
+          ]
+        },
+        {
+          "id": "n4",
+          "role": "action",
+          "quotes": [
+            "Exclude"
+          ]
+        },
+        {
+          "id": "n26",
+          "role": "exception",
+          "quotes": [
+            " archived"
+          ]
+        },
+        {
+          "id": "n15",
+          "role": "target",
+          "quotes": [
+            "invoices"
+          ]
+        },
+        {
+          "id": "n23",
+          "role": "condition",
+          "quotes": [
+            "unless"
+          ]
+        },
+        {
+          "id": "n24",
+          "role": "condition",
+          "quotes": [
+            "selects"
+          ]
+        },
+        {
+          "id": "n5",
+          "role": "action",
+          "quotes": [
+            "cancel"
+          ]
+        },
+        {
+          "id": "n16",
+          "role": "target",
+          "quotes": [
+            "page"
+          ]
+        },
+        {
+          "id": "n6",
+          "role": "action",
+          "quotes": [
+            "retry"
+          ]
+        },
+        {
+          "id": "n17",
+          "role": "target",
+          "quotes": [
+            "it"
+          ]
+        },
+        {
+          "id": "n18",
+          "role": "target",
+          "quotes": [
+            "rows"
+          ]
+        },
+        {
+          "id": "n25",
+          "role": "condition",
+          "quotes": [
+            "release"
+          ]
+        },
+        {
+          "id": "n19",
+          "role": "target",
+          "quotes": [
+            "filtered"
+          ]
+        },
+        {
+          "id": "n20",
+          "role": "target",
+          "quotes": [
+            "keeps"
+          ]
+        },
+        {
+          "id": "n21",
+          "role": "target",
+          "quotes": [
+            "column order"
+          ]
+        },
+        {
+          "id": "n7",
+          "role": "action",
+          "quotes": [
+            "Verify"
+          ]
+        },
+        {
+          "id": "n22",
+          "role": "target",
+          "quotes": [
+            "filters"
+          ]
+        }
+      ],
+      "summary": {
+        "objective": [
+          "Add, Use, export, Keep, Exclude, cancel, retry, and Verify — invoice API, page, results, current filters, column order, invoices, rows, filtered, keeps, filters, billing, existing"
+        ],
+        "requirements": [
+          "Exclude before export",
+          "Targets: it",
+          "unless",
+          "Condition: selects",
+          "Condition: release",
+          "Except: archived"
+        ],
+        "unresolved": [
+          "Which file or component is the target?"
+        ]
+      },
+      "pending": {
+        "id": "q0",
+        "question": "Which file or component is the target?",
+        "quotes": [
+          "invoice"
+        ],
+        "range": {
+          "start": 53,
+          "end": 60
+        }
+      },
+      "previewExact": false
+    }
+  ],
+  "billingProject": {
+    "fullInputTokens": 93,
+    "checkpointTokenLimit": 512,
+    "tokenizerControl": "' formatter' has identical pieces Ġform and atter in the bare, scoped and conditional sentences.",
+    "text": "Add CSV export to the billing page. Use the existing invoice API to export every page of results. Keep the current filters and column order.\n\nExclude archived invoices unless the user selects them. Let the user cancel a running export. If a page fails, retry it without duplicating rows.\n\nBefore release, verify a filtered export spans two pages and keeps column order. Verify cancellation stops the download and leaves the filters intact.",
+    "raw": "unchanged",
+    "questions": [
+      {
+        "id": "q0",
+        "question": "Which file or component is the target?",
+        "quotes": [
+          "invoice"
+        ],
+        "range": {
+          "start": 53,
+          "end": 60
+        }
+      },
+      {
+        "id": "q1",
+        "question": "Which file or component is the target?",
+        "quotes": [
+          "page"
+        ],
+        "range": {
+          "start": 81,
+          "end": 85
+        }
+      },
+      {
+        "id": "q2",
+        "question": "Which file or component is the target?",
+        "quotes": [
+          "user selects"
+        ],
+        "range": {
+          "start": 179,
+          "end": 191
+        }
+      },
+      {
+        "id": "q3",
+        "question": "Which file or component is the target?",
+        "quotes": [
+          "keeps colu"
+        ],
+        "range": {
+          "start": 350,
+          "end": 360
+        }
+      }
+    ],
+    "relationCount": 159,
+    "sharedTargets": 112,
+    "after": "Add CSV export to the billing page. Use the existing invoice API to export every page of results. Keep the current filters and column order.\n\nExclude archived invoices unless the user selects them. Let the user cancel a running export. If a page fails, retry it without duplicating rows.\n\nBefore release, verify a filtered export spans two pages and keeps column order. Verify cancellation stops the download and leaves the filters intact.\n\nWhich file or component is the target? (invoice)\nbilling\n\nWhich file or component is the target? (page)\nbilling\n\nWhich file or component is the target? (user selects)\nbilling\n\nWhich file or component is the target? (keeps colu)\nbilling",
+    "pending": {
+      "id": "q0",
+      "question": "Which file or component is the target?",
+      "quotes": [
+        "invoice"
+      ],
+      "range": {
+        "start": 53,
+        "end": 60
+      }
+    },
+    "previewExact": false
+  },
+  "independentRun": {
+    "operator": "gemma4:12b",
+    "scope": "Operator received only the already-entered brief, product owner target (billing page), and visible control names and text. Developer supplied Steps 1–2. Reviewer started on Step 3.",
+    "setupLimit": "Earlier local operators did not reach Step 3 from an empty form.",
+    "completedActions": [
+      {
+        "op": "click",
+        "control": "5 button Input"
+      },
+      {
+        "op": "click",
+        "control": "7 button Next"
+      },
+      {
+        "op": "click",
+        "control": "5 button Step 4: Mapping check"
+      },
+      {
+        "op": "wait",
+        "control": null
+      },
+      {
+        "op": "fill",
+        "control": "6 textarea",
+        "value": "billing"
+      },
+      {
+        "op": "click",
+        "control": "7 button Next"
+      },
+      {
+        "op": "fill",
+        "control": "6 textarea",
+        "value": "billing"
+      },
+      {
+        "op": "click",
+        "control": "7 button Next"
+      },
+      {
+        "op": "fill",
+        "control": "6 textarea",
+        "value": "billing"
+      },
+      {
+        "op": "click",
+        "control": "7 button Next"
+      },
+      {
+        "op": "fill",
+        "control": "6 textarea",
+        "value": "billing"
+      },
+      {
+        "op": "click",
+        "control": "7 button Next"
+      },
+      {
+        "op": "click",
+        "control": "6 summary Review details"
+      },
+      {
+        "op": "click",
+        "control": "11 summary Show mapping details"
+      }
+    ],
+    "visibleQuestions": [
+      "1\n2\n3\n4\nClarify request\nWhich file or component is the target?\ninvoice\nNext\nBack to revise",
+      "1\n2\n3\n4\nClarify request\nWhich file or component is the target?\npage\nNext\nBack to revise",
+      "1\n2\n3\n4\nClarify request\nWhich file or component is the target?\nuser selects\nNext\nBack to revise",
+      "1\n2\n3\n4\nClarify request\nWhich file or component is the target?\nkeeps colu\nNext\nBack to revise"
+    ],
+    "finalPreviewScreen": "1\n2\n3\n4\nPrompt preview\n\nAdd CSV export to the billing page. Use the existing invoice API to export every page of results. Keep the current filters and column order.\n\nExclude archived invoices unless the user selects them. Let the user cancel a running export. If a page fails, retry it without duplicating rows.\n\nBefore release, verify a filtered export spans two pages and keeps column order. Verify cancellation stops the download and leaves the filters intact.\n\nWhich file or component is the target? (invoice)\nbilling\n\nWhich file or component is the target? (page)\nbilling\n\nWhich file or component is the target? (user selects)\nbilling\n\nWhich file or component is the target? (keeps colu)\nbilling\n\nReview details\nBack to revise\nCopy prompt",
+    "editorTabsObserved": [
+      [
+        "Welcome"
+      ]
+    ],
+    "review": "The sidebar successfully identified the core requirements for the CSV export, such as handling archived invoices and ensuring column order. However, the mapping logic failed to correctly associate specific technical requirements with the correct components. The most significant defect is the repetitive and incorrect mapping of multiple distinct requirements to a single generic target: \"Which file or component is the target? — billing\"."
+  }
+}

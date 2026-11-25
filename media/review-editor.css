@@ -88,8 +88,8 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 }
 .panel-rail button:focus-visible { outline-offset: -2px; }
 .panel-rail .codicon { font-size: calc(var(--rail-width) / 2); }
-.action, .commit { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
-.action:hover:enabled, .commit:hover:enabled { background: var(--vscode-button-secondaryHoverBackground); }
+.action { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+.action:hover:enabled { background: var(--vscode-button-secondaryHoverBackground); }
 .subtle, summary { color: var(--muted); }
 .source-pane {
 	position: relative; display: flex; flex-direction: column; min-inline-size: 0; block-size: var(--source-height);
@@ -109,9 +109,6 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .writing { flex: 1; min-block-size: 0; }
 .mapping-review { block-size: 100%; overflow: auto; overflow-wrap: anywhere; padding: 0 5px; }
 .mapping-review h2 { margin: 0 0 8px; font-size: 1.05em; }
-.mapping-review h3 { margin: 8px 0 3px; font-size: 1em; }
-.mapping-review :is(ol, ul) { margin: 0; padding-inline-start: 20px; }
-.mapping-review p { margin: 4px 0; }
 input, textarea, #source { color: var(--field-ink); background: var(--field); }
 input::placeholder, textarea::placeholder { color: var(--vscode-input-placeholderForeground); }
 .writing > :is(textarea, [contenteditable]) {
@@ -123,14 +120,17 @@ input::placeholder, textarea::placeholder { color: var(--vscode-input-placeholde
 /* The writing surface follows the charcoal proof while its frame keeps the host theme. */
 body:is(.vscode-dark,.vscode-light) .writing {
 	--field: #1c1c1c; --field-ink: #eeeae8; color-scheme: dark;
+	--removed-ink: #edafae; --inserted-ink: #b7d2a5; --minor-ink: #9fceff;
 }
-body:is(.vscode-dark,.vscode-light) #source del { color: #edafae; }
-body:is(.vscode-dark,.vscode-light) .candidate::after { color: #b7d2a5; }
 .writing > :focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 #source del, .candidate::after { box-decoration-break: clone; border-radius: 2px; }
-#source del { background: var(--vscode-diffEditor-removedTextBackground); border: 1px solid var(--vscode-diffEditor-removedTextBorder, transparent); cursor: pointer; }
+#source del { color: var(--removed-ink, inherit); background: var(--vscode-diffEditor-removedTextBackground); border: 1px solid var(--vscode-diffEditor-removedTextBorder, transparent); cursor: pointer; }
 .candidate { user-select: none; cursor: pointer; }
-.candidate::after { content: attr(data-display); margin-inline-start: .25em; background: var(--vscode-diffEditor-insertedTextBackground); border: 1px solid var(--vscode-diffEditor-insertedTextBorder, transparent); }
+.candidate::after { content: attr(data-display); color: var(--inserted-ink, inherit); margin-inline-start: .25em; background: var(--vscode-diffEditor-insertedTextBackground); border: 1px solid var(--vscode-diffEditor-insertedTextBorder, transparent); }
+#source .minor-correction > del, #source .minor-correction > .candidate::after {
+	color: var(--minor-ink, var(--vscode-textLink-foreground, LinkText)); background: transparent; border-color: transparent;
+}
+.minor-correction > .candidate::after { text-decoration: underline dotted; text-underline-offset: .18em; }
 .flag-stop { position: absolute; width: 1px; height: 1px; outline: none; pointer-events: none; }
 #source .current, #source [data-issue]:has(> .flag-stop:focus-visible) { outline: 1px solid var(--accent); }
 .unresolved { color: inherit; background: transparent; font-weight: 600; text-decoration: underline wavy var(--flag-line); text-underline-offset: 2px; }
@@ -182,14 +182,29 @@ footer, .stage-actions { justify-content: flex-end; }
 	flex: none; inline-size: 23px; block-size: 24px; padding: 0; border: 0; border-radius: 2px;
 }
 #word-tools button:focus-visible { outline-offset: -1px; }
+#word-tools .valid-actions button { inline-size: auto; padding-inline: 4px; }
 .valid-actions { margin-inline-start: 3px; padding-inline-start: 3px; border-inline-start: 1px solid var(--vscode-menu-separatorBackground, var(--edge)); }
 #suggestions { gap: 2px; overflow: hidden; }
 #suggestions:empty::after { content: " "; white-space: pre; }
-#suggestions button {
+#word-tools #suggestions button {
+	--candidate-fill: var(--vscode-button-secondaryBackground, var(--hover));
+	--candidate-ink: var(--vscode-button-secondaryForeground, var(--ink));
+	--candidate-tint-strength: .65;
+	--candidate-tint: color-mix(in oklab, var(--candidate-fill), var(--vscode-button-background) calc(var(--candidate-emphasis, 0%) * var(--candidate-tint-strength)));
 	display: block; width: max-content; max-width: 100%; padding: 0 4px; text-align: start; overflow: hidden;
-	color: var(--muted); white-space: pre; font: inherit;
+	border-radius: 4px; background: var(--candidate-fill); background: var(--candidate-tint);
+	color: var(--candidate-ink); white-space: pre; font: inherit;
 }
-#suggestions [aria-pressed="true"] { color: var(--ink); background: var(--hover); box-shadow: inset 0 0 0 1px var(--accent); }
+body:is(.vscode-light, .vscode-high-contrast-light) #word-tools #suggestions button { --candidate-tint-strength: .4; }
+#word-tools #suggestions [aria-pressed="true"] {
+	outline: 1px solid currentColor; outline-offset: -2px;
+}
+#word-tools #suggestions button:focus-visible {
+	outline: 2px solid currentColor; outline-offset: -2px;
+}
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) #word-tools #suggestions button {
+	box-shadow: inset 0 0 0 1px var(--vscode-contrastBorder, currentColor);
+}
 #suggestions span { display: inline-block; }
 #suggestions .overflowing span { animation: candidate-ribbon var(--travel-time) ease-in-out infinite alternate; }
 @keyframes candidate-ribbon { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(var(--travel)); } }
@@ -275,3 +290,50 @@ summary { padding-block: 3px; }
 .run-detail { padding: 2px 0 5px 12px; }
 .run-detail pre { margin: 3px 0; max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.4 var(--vscode-editor-font-family,monospace); }
 .codicon-check::before { content: "\eab2"; }
+
+/* Step 3 uses the workbench's compact disclosure rows and native UI font. */
+.workbench.step-three { margin-block-start: 0; }
+.step-three .sheet { margin: 4px 9px; gap: 8px; }
+.step-three .source-pane { padding: 0; block-size: auto; min-block-size: 0; background: transparent; border: 0; }
+.step-three .editor-bar { display: none; }
+.workbench.step-three .writing { flex: auto; --field: var(--vscode-input-background); --field-ink: var(--vscode-input-foreground, var(--ink)); color-scheme: normal; }
+.step-three .steps { margin: 6px 8px; }
+.step-three .steps button[aria-current] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: transparent; }
+.step-three footer { justify-content: end; border-top: 1px solid var(--edge); padding-top: 9px; }
+#check-mapping { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.review-tree-row { display: flex; align-items: center; min-block-size: 24px; gap: 2px; }
+.review-tree-row:has(.tree-toggle[aria-expanded=true]) { background: var(--vscode-list-inactiveSelectionBackground, var(--hover)); }
+.review-tree-row .tree-toggle { flex: 1; justify-content: start; min-width: 0; text-align: start; padding: 3px 4px; }
+.tree-toggle::before { content: '\eab6'; font: 16px/1 codicon; }
+.tree-toggle[aria-expanded=true]::before { content: '\eab4'; }
+.review-tree-row > button:not(.tree-toggle) { padding: 3px 5px; }
+.review-tree-row svg { width: 16px; height: 16px; }
+.tree-hint { margin-inline-start: 6px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95em; }
+.tree-children { border-inline-start: 1px solid var(--vscode-tree-indentGuidesStroke, var(--edge)); margin: 3px 3px 6px 15px; padding-inline-start: 11px; }
+#input-read, #tree-input textarea { box-sizing: border-box; width: 100%; min-width: 0; padding: 5px 7px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--field); color: var(--field-ink); font: inherit; line-height: 1.48; }
+#input-read { max-block-size: min(14em,48vh); overflow-y: auto; user-select: text; }
+#input-read mark { background: color-mix(in srgb, var(--vscode-editorInfo-foreground, #62a9dd) 19%, var(--field)); color: inherit; border-radius: 2px; }
+#tree-input textarea { height: min(14em,48vh); resize: vertical; }
+#input-versions { max-block-size: 15em; overflow: auto; }
+#input-versions button { display: grid; width: 100%; text-align: start; justify-content: stretch; }
+#input-versions span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#input-versions strong { font-weight: 500; }
+#tree-status:empty { display: none; }
+.node-body label { display: grid; gap: 2px; margin-block: 5px; color: var(--muted); }
+.node-body textarea { font: inherit; box-sizing: border-box; width: 100%; resize: vertical; padding: 3px 5px; border: 1px solid var(--input-border); }
+.node-values { display: flex; gap: 8px; padding: 3px 0; }
+.node-values > span { color: var(--muted); min-inline-size: 5em; }
+.node-values ul { list-style: none; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-tree-row button { border-color: transparent; }
+#mapping-review { block-size: auto; padding-inline: 4px; }
+#mapping-review #original, #mapping-review blockquote { white-space: pre-wrap; user-select: text; }
+#mapping-review #original { line-height: 1.5; }
+#mapping-review #clarify label { display: block; margin-block: 5px; }
+#mapping-review textarea { display: block; width: 100%; box-sizing: border-box; padding: 5px; font: inherit; resize: vertical; }
+#mapping-review blockquote { margin: 6px 0; padding-inline-start: 8px; border-inline-start: 2px solid var(--edge); color: var(--muted); }
+#mapping-review fieldset { min-inline-size: 0; margin: 8px 0; border: 1px solid var(--edge); }
+#mapping-review .row, #mapping-review summary { margin-block: 4px; }
+#mapping-review .row select { max-inline-size: 100%; }
+#mapping-review pre { white-space: pre-wrap; }
+#mapping-review p:empty { display: none; }
+#copy-prompt, #answer-next { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
