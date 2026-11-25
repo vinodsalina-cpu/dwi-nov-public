@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { createHash } from 'node:crypto';
 import { open, readFile, realpath } from 'node:fs/promises';
-import { basename, relative, resolve } from 'node:path';
+import { basename, isAbsolute, relative, resolve } from 'node:path';
 import { contextCharacterLimit, type ContextSource as RuntimeContextSource } from '../core/context-sources';
 import { FileRecordStore } from './file-store';
 import { isApprovedContext, isProjectValue, type ApprovedContext, type ContextSource, type ProjectCandidate, type ProjectValue, type RecordHeader, type StoredRecord } from './contracts';
@@ -102,18 +102,33 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 
 	async getChildren(node?: Node): Promise<Node[]> {
 		await this.refresh(false);
+		if (node?.contextValue === 'projectContext.home') return this.homeEntries();
+		if (node?.contextValue === 'projectContext.group') return this.recentProjectNodes();
 		if (node?.contextValue === 'projectContext.recentPrompts') return this.recentPromptNodes(this.context.globalState.get(RECENT_PROMPTS_KEY, []));
-		if (node?.projectId) return this.projectChildren(node.projectId, node.contextValue);
+		if (node?.projectId && ['projectContext.projectRecents', 'projectContext.activeGroup', 'projectContext.completedGroup', 'projectContext.archivedGroup'].includes(node.contextValue ?? '')) return this.projectChildren(node.projectId, node.contextValue);
 		if (node) return [];
+		const activeProjectId = await this.getActiveProjectId();
+		if (activeProjectId) return [
+			{ label: 'Home', contextValue: 'projectContext.home', collapsible: vscode.TreeItemCollapsibleState.Collapsed },
+			...await this.projectChildren(activeProjectId),
+		];
+		return this.homeEntries();
+	}
+
+	private homeEntries(): Node[] {
 		const hidden = new Set(this.context.globalState.get<string[]>(RECENT_PROJECTS_KEY, []));
 		const recent = [...this.entries].filter(entry => !hidden.has(entry.id)).sort((a, b) => b.record.summary.updatedAt.localeCompare(a.record.summary.updatedAt)).slice(0, RECENT_LIMIT);
 		const recentPrompts = this.context.globalState.get<Array<{ projectId: string; promptId: string; title: string; updatedAt: string }>>(RECENT_PROMPTS_KEY, []).slice(0, RECENT_LIMIT);
-		const nodes: Node[] = [{ label: 'Home', contextValue: 'projectContext.home', collapsible: vscode.TreeItemCollapsibleState.Expanded },
-			{ label: 'Initialize Project', command: 'dwi.projectContext.initialize', contextValue: 'projectContext.initialize' }];
+		const nodes: Node[] = [{ label: 'Initialize Project', command: 'dwi.projectContext.initialize', contextValue: 'projectContext.initialize' }];
 		if (recent.length) nodes.push({ label: 'Recent projects', contextValue: 'projectContext.group', collapsible: vscode.TreeItemCollapsibleState.Collapsed });
 		if (recentPrompts.length) nodes.push({ label: 'Recent prompts', contextValue: 'projectContext.recentPrompts', collapsible: vscode.TreeItemCollapsibleState.Collapsed });
 		return nodes;
 	}
+
+	private recentProjectNodes(): Node[] {
+		const hidden = new Set(this.context.globalState.get<string[]>(RECENT_PROJECTS_KEY, []));
+		return [...this.entries].filter(entry => !hidden.has(entry.id)).sort((a, b) => b.record.summary.updatedAt.localeCompare(a.record.summary.updatedAt)).slice(0, RECENT_LIMIT).map(entry => ({ label: entry.record.summary.title, description: entry.available ? entry.root?.canonicalPath : 'Unavailable checkout', command: 'dwi.projectContext.select', projectId: entry.id, contextValue: 'projectContext.project', collapsible: vscode.TreeItemCollapsibleState.None }));
+ 	}
 
 	private recentPromptNodes(items: Array<{ projectId: string; promptId: string; title: string; updatedAt: string }>): Node[] {
 		return items.slice(0, RECENT_LIMIT).map(prompt => ({ label: prompt.title, description: `${prompt.updatedAt} · ${this.entries.some(entry => entry.id === prompt.projectId && entry.available) ? 'Available' : 'Unavailable project'}`, command: 'dwi.projectContext.open', projectId: prompt.projectId, promptId: prompt.promptId, contextValue: 'projectContext.prompt' }));
@@ -128,7 +143,7 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 			const selected = group === 'projectContext.activeGroup' ? prompts.filter(item => !item.summary.archivedAt && !item.summary.completed) : group === 'projectContext.completedGroup' ? prompts.filter(item => !item.summary.archivedAt && item.summary.completed) : prompts.filter(item => !!item.summary.archivedAt);
 			return selected.map(item => ({ label: item.summary.title, description: item.summary.updatedAt, command: 'dwi.projectContext.open', projectId, promptId: item.key.kind === 'prompt' ? item.key.promptId : undefined, contextValue: 'projectContext.prompt' }));
 		}
-		const nodes: Node[] = [{ label: entry.record.summary.title, description: this.checkoutDescription(entry.root), contextValue: 'projectContext.project' },
+		const nodes: Node[] = [{ label: entry.record.summary.title, description: this.checkoutDescription(entry.root), contextValue: 'projectContext.projectHeader', collapsible: vscode.TreeItemCollapsibleState.None },
 			{ label: 'New prompt', command: 'dwi.projectContext.new', projectId, contextValue: 'projectContext.new' },
 			{ label: 'Review context…', command: 'dwi.projectContext.reviewContext', projectId, contextValue: 'projectContext.reviewContext' },
 			{ label: 'Hide recent project', command: 'dwi.projectContext.hideRecent', projectId, contextValue: 'projectContext.hideProject' },
@@ -138,11 +153,12 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		const archived = prompts.filter(item => !!item.summary.archivedAt);
 		const recents = await service.listRecents(projectId, RECENT_LIMIT);
 		const promptNode = (item: RecordHeader): Node => ({ label: item.summary.title, description: item.summary.updatedAt, command: 'dwi.projectContext.open', projectId, promptId: item.key.kind === 'prompt' ? item.key.promptId : undefined, contextValue: 'projectContext.prompt' });
-		if (group === 'projectContext.group') return this.entries.filter(item => !new Set(this.context.globalState.get<string[]>(RECENT_PROJECTS_KEY, [])).has(item.id)).sort((a, b) => b.record.summary.updatedAt.localeCompare(a.record.summary.updatedAt)).slice(0, RECENT_LIMIT).map(item => ({ label: item.record.summary.title, description: item.available ? item.root?.canonicalPath : 'Unavailable checkout', command: 'dwi.projectContext.select', projectId: item.id, contextValue: 'projectContext.project' }));
+		if (group === 'projectContext.projectRecents') return recents.map(promptNode);
 		if (!group) {
 			nodes.splice(0, 1, { label: entry.record.summary.title, description: this.checkoutDescription(entry.root), contextValue: 'projectContext.project', command: 'dwi.projectContext.select', projectId });
-			nodes.push({ label: `Recent (${recents.length})`, contextValue: 'projectContext.group', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
+			nodes.push({ label: `Recent (${recents.length})`, contextValue: 'projectContext.projectRecents', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
 		}
+		if (!group || group === 'projectContext.projectRecents') nodes.push({ label: `Recent (${recents.length})`, contextValue: 'projectContext.projectRecents', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
 		if (group !== 'projectContext.activeGroup') nodes.push({ label: `Active (${active.length})`, contextValue: 'projectContext.activeGroup', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
 		if (group !== 'projectContext.completedGroup') nodes.push({ label: `Completed (${completed.length})`, contextValue: 'projectContext.completedGroup', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
 		if (group !== 'projectContext.archivedGroup') nodes.push({ label: `Archived (${archived.length})`, contextValue: 'projectContext.archivedGroup', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
@@ -307,16 +323,10 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 	}
 
 	private async validateApprovedSource(root: WorkspaceRoot, source: ContextSource): Promise<boolean> {
-		const relativePath = resolve(source.reference);
-		if (isSecretLikePath(source.reference) || relativePath === '..' || relativePath.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || relativePath.startsWith('/')) return false;
+		if (!source.reference || isAbsolute(source.reference) || source.reference.split(/[\\/]/).includes('..') || isSecretLikePath(source.reference)) return false;
 		try {
-			const candidate = vscode.Uri.file(resolve(root.canonicalPath, source.reference));
-			if (isSecretLikePath(candidate.fsPath)) return false;
-			const actual = await realpath(candidate.fsPath);
-			if (!containsPath(root.canonicalPath, actual) || relative(root.canonicalPath, actual) !== source.reference || isSecretLikePath(actual)) return false;
-			const bytes = await this.readBoundedFile(actual, contextCharacterLimit * 4, source.reference);
-			const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-			return !hasObviousSecret(text) && createHash('sha256').update(bytes).digest('hex') === source.fingerprint && text === source.excerpt;
+			await this.validateSelectedSource(root, vscode.Uri.file(resolve(root.canonicalPath, source.reference)), source);
+			return true;
 		} catch { return false; }
 	}
 
