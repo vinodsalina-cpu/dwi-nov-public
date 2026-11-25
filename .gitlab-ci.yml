@@ -1,0 +1,23 @@
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"'
+    - when: never
+
+variables:
+  DWI_WINDOWS_PACKAGE:
+    value: "false"
+    options: ["false", "true"]
+    description: "Build the Windows VSIX using the private v13 model package."
+
+windows_intel_build:
+  tags: [saas-windows-medium-amd64]
+  timeout: 20 minutes
+  variables:
+    RUNNER_SCRIPT_TIMEOUT: 18m
+  script:
+    - ./scripts/ci-windows-build.ps1
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - reports/win32-x64/

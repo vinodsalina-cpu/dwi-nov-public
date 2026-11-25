@@ -24,7 +24,15 @@ Run `npm run compile` for a one-time build, `npm run watch` for file watching, o
 
 ## Test
 
-Run `npm test` to execute the integration suite in VS Code 1.109.0. The suite activates the extension in an isolated Electron host, verifies the contributed container, and opens it through the registered command.
+### GitLab Windows Intel runner
+
+Use **Build → Pipelines → New pipeline** in the private GitLab project and select the ref that points to the revision under test. API-triggered pipelines also work. The job installs checksum-pinned Node.js 22 x64 and the locked dependencies, then compiles DWI. It records the commit, CPU model, RAM, and five-second VM resource samples under `reports/win32-x64/`. The job trace contains the build output. Project test suites use the local Linux runner described in [AGENTS.md](AGENTS.md).
+
+For a Windows VSIX build, upload `modernbert-v13.zip` to the same project's generic package registry as package `dwi-modernbert`, version `v13`, file `modernbert-v13.zip`. The expected archive SHA-256 is `8788876e7dde50f4ea054f8e1a50d40da4e07fc01ee2f9348238d277f6cd0178`. Select `DWI_WINDOWS_PACKAGE=true` when starting the pipeline. Packaging loads the Windows native modules and verifies each graph and tokenizer digest. Download the VSIX, its checksum and resource reports from the job artifacts.
+
+### Local Linux test suites
+
+Stage the target Git worktree with the shared runner helper as described in [AGENTS.md](AGENTS.md). Install the locked dependencies in the guest and run `npm run test:review` and `npm run test:project-context` there. For extension-host coverage, use the [sandboxed VS Code 1.109.0 command](docs/project-context-verification.md#reproduce-the-direct-sandboxed-extension-host-run) after packaging the staged worktree.
 
 ## Review a request
 

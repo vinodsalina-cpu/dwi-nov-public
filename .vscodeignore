@@ -2,6 +2,9 @@
 .git/**
 .gitignore
 .vscodeignore
+.gitlab-ci.yml
+scripts/ci-windows-build.ps1
+reports/**
 src/**
 test/**
 out/test/**
