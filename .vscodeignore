@@ -13,4 +13,3 @@ vendor/harper.js-3.3.0.tgz
 prototypes/**
 project-context/**
 scripts/bundle-project-context.cjs
-out/project-context/**
