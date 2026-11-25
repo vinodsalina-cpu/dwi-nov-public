@@ -8,6 +8,7 @@ Build with cargo +stable build --release --locked --target wasm32-unknown-unknow
 Run wasm-bindgen 0.2.129 with --target web --out-name harper_wasm_slim on the resulting harper_wasm.wasm.
 Use the generated slim WASM in dist/harper_wasm_slim_bg.wasm and in the data URL in dist/slimBinaryInlined.js.
 Check the generated WASM imports and exports against the previous build before reusing the JS bindings.
+In the distributed dist/BinaryModule-DMhzYB6c.js and embedded worker in dist/index.js, pass new URL(binary) directly to fs.readFile instead of its pathname so Node resolves Windows drives and escaped characters.
 Repack harper.js and refresh its package-lock.json integrity.
 
 --- a/Cargo.lock
