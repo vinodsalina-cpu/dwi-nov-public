@@ -70,7 +70,7 @@ button {
 	color: var(--ink); background: transparent; line-height: normal;
 }
 button:hover:enabled, summary:hover { background: var(--hover); }
-button:focus-visible, summary:focus-visible, input:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, summary:focus-visible, input:focus-visible, textarea.clarification-answer:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .steps button[aria-current="step"] {
 	background: var(--step-ink); border-color: var(--step-ink); color: var(--page);
 }
@@ -325,14 +325,11 @@ summary { padding-block: 3px; }
 .node-values > span { color: var(--muted); min-inline-size: 5em; }
 .node-values ul { list-style: none; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .review-tree-row button { border-color: transparent; }
-#clarification-row { --question-tone: var(--vscode-editorWarning-foreground, #edba74); }
-#clarification-row[data-severity="high"] { --question-tone: color-mix(in srgb, var(--warning, #edba74) 45%, var(--flag-line, #ff9398)); }
-#clarification-row[data-severity="critical"] { --question-tone: var(--vscode-editorError-foreground, #ff9398); }
-#clarification-row #clarification-node {
-	color: var(--question-tone); font-weight: 600; gap: 6px;
-	background: color-mix(in srgb, var(--question-tone) 10%, var(--page));
-}
+#clarification-node { gap: 6px; }
 #clarification-name { overflow-wrap: anywhere; }
+#clarification-name[data-severity] { color: var(--vscode-editorWarning-foreground, #edba74); font-weight: 600; }
+#clarification-name[data-severity="high"] { color: color-mix(in srgb, var(--warning, #edba74) 45%, var(--flag-line, #ff9398)); }
+#clarification-name[data-severity="critical"] { color: var(--vscode-editorError-foreground, #ff9398); }
 #clarification-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #mappings-node.mapping-locked { opacity: .65; }
 #mappings-node.mapping-locked::after { content: '\ea75'; font: 14px/1 codicon; margin-inline-start: auto; }

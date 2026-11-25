@@ -194,7 +194,9 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 		const reviewing = q?.status === 'ready';
 		const showQuestions = !!q?.question && q.status !== 'blocked' && (!reviewing || root === 'clarification');
 		$('clarification-row').hidden = !showQuestions;
-		$('clarification-row').dataset.severity = q?.severity ?? 'low';
+		const clarificationLabel = $('clarification-name');
+		if (showQuestions && !reviewing) clarificationLabel.dataset.severity = q.severity;
+		else delete clarificationLabel.dataset.severity;
 		$('clarification-node').setAttribute('aria-expanded', String(showQuestions && root === 'clarification'));
 		$('tree-clarification').hidden = !showQuestions || root !== 'clarification';
 		$('mappings-node').disabled = !canMap;
