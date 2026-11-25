@@ -3,6 +3,7 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 	const $ = id => document.getElementById(id);
 	const query = $('log-query'), explorer = $('log-explorer'), runs = $('log-runs');
 	const info = $('info-panel'), copy = $('copy-id');
+	const homeStatus = $('home-status'), newPrompt = $('home-new-prompt');
 	let page = 'draft', settings = {enabled: false, source: 'none', fontSize: 0};
 	let id, token = 0, oldest, copyTimer, settingPending = false, initialized = false;
 	const send = (type, fields = {}) => vscode.postMessage({type, ...fields});
@@ -47,6 +48,21 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 	function updateLogButton() {
 		$('open-logs').hidden = !settings.enabled || !$('settings-page').hidden;
 	}
+	function showHome({canStartProjectPrompt, lastPrompt}) {
+		$('home-last').hidden = $('home-recents').hidden = !lastPrompt;
+		if (lastPrompt) {
+			$('home-last-title').textContent = lastPrompt.title;
+			const metadata = [lastPrompt.project];
+			const date = new Date(lastPrompt.updatedAt);
+			if (!Number.isNaN(date.getTime())) {
+				const today = date.toDateString() === new Date().toDateString();
+				metadata.push(today ? 'Today' : date.toLocaleDateString(undefined, {dateStyle: 'medium'}));
+			}
+			$('home-last-meta').textContent = metadata.filter(Boolean).join(' · ');
+		}
+		$('home-new-label').textContent = canStartProjectPrompt ? 'New project prompt' : 'Initialize Project';
+		newPrompt.disabled = false;
+	}
 	function navigate({page: next, id: stepId, key}, focus = true) {
 		if (info.matches(':popover-open')) info.hidePopover();
 		if ($('history-panel').matches(':popover-open')) $('history-panel').hidePopover();
@@ -54,11 +70,18 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 		page = next;
 		const detail = page === 'editor-settings' || page === 'logging-settings';
 		document.querySelector('.sheet').hidden = page !== 'draft';
+		$('home-page').hidden = page !== 'home';
 		$('settings-page').hidden = !detail;
 		updateLogButton();
 		$('logs-page').hidden = page !== 'logs';
-		for (const [button, selected] of [['focus-draft',page === 'draft'],['open-settings',detail],['open-logs',page === 'logs']]) {
+		for (const [button, selected] of [['focus-home',page === 'home'],['focus-draft',page === 'draft'],['open-settings',detail],['open-logs',page === 'logs']]) {
 			if (selected) $(button).setAttribute('aria-current','page'); else $(button).removeAttribute('aria-current');
+		}
+		if (page === 'home') {
+			homeStatus.textContent = '';
+			$('home-last').hidden = $('home-recents').hidden = newPrompt.disabled = true;
+			if (focus) $('focus-home').focus();
+			send('home-state');
 		}
 		if (page === 'logs') { query.value = ''; if (stepId) lookup(stepId); if (focus) query.focus(); }
 		if (detail) {
@@ -74,6 +97,16 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 			else if (focus) $('settings-back').focus();
 		}
 		if (page === 'draft' && focus) focusDraft();
+	}
+	$('focus-home').addEventListener('click', () => {
+		if (page === 'home') navigate({page: 'home'}, false);
+		else send('panel-page', {page: 'home'});
+	});
+	for (const [button, action] of [['home-open-last', 'last'], ['home-new-prompt', 'new'], ['home-scratch', 'scratch'], ['home-recents', 'recents']]) {
+		$(button).addEventListener('click', () => {
+			homeStatus.textContent = '';
+			send('home-action', {action});
+		});
 	}
 	$('focus-draft').addEventListener('click', () => page === 'draft' ? focusDraft() : send('panel-page',{page:'draft'}));
 	$('open-project-context').addEventListener('click', () => send('open-project-context'));
@@ -135,11 +168,13 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 		initialize(state) {
 			applySettings(state.settings);
 			if (page !== state.page || (!initialized && (state.id || state.key))) navigate(state,false);
+			else if (page === 'home') send('home-state');
 			initialized = true;
 		},
 		receive(data) {
 			switch (data?.type) {
 				case 'panel-page': navigate(data); break;
+				case 'home-state': if (page === 'home') showHome(data.state); break;
 				case 'panel-settings': settingPending = false; applySettings(data.settings); break;
 				case 'id-copied':
 					if (getInfo()?.id === data.id) {
@@ -158,6 +193,11 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 				case 'log-read': if (id && data.token === token && recording()) showRun(data.seq,data.run); break;
 				case 'panel-error':
 					if (data.action === 'panel-setting') { settingPending = false; applySettings(data.settings); $('settings-status').textContent = 'Could not save setting.'; }
+					else if (page === 'home' && data.action === 'home-state') {
+						newPrompt.disabled = false;
+						homeStatus.textContent = 'Could not load Home.';
+					}
+					else if (page === 'home' && data.action === 'home-action') homeStatus.textContent = 'Could not complete this action.';
 					else if (id && data.token === token) { $('log-status').textContent = 'Could not read this log.'; $('log-more').disabled = false; }
 					else if (data.action === 'copy-step-id') copy.title = 'Could not copy ID';
 					break;

@@ -12,6 +12,7 @@
     "Other"
   ],
   "main": "./out/extension.js",
+  "activationEvents": ["onStartupFinished"],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -28,21 +29,32 @@
           "id": "dwiNov.home",
           "name": "Dwi Nov",
           "type": "webview",
-          "when": "!dwiNov.settingsTree && !dwiNov.projectContextOpen"
+          "when": "!dwiNov.settingsTree && !dwiNov.projectContextOpen && !dwiNov.projectPromptsOpen"
         },
         {
           "id": "dwiNov.settings",
           "name": "Settings",
-          "when": "dwiNov.settingsTree && !dwiNov.projectContextOpen"
+          "when": "dwiNov.settingsTree && !dwiNov.projectContextOpen && !dwiNov.projectPromptsOpen"
         },
         {
           "id": "dwi.projectContext",
           "name": "Project Context",
+          "type": "webview",
           "when": "dwiNov.projectContextOpen"
+        },
+        {
+          "id": "dwi.projectPrompts",
+          "name": "Project Prompts",
+          "when": "dwiNov.projectPromptsOpen"
         }
       ]
     },
     "commands": [
+      {
+        "command": "dwiNov.openHome",
+        "title": "Dwi Nov: Home",
+        "icon": "$(home)"
+      },
       {
         "command": "dwiNov.open",
         "title": "Dwi Nov: Open"
@@ -73,6 +85,10 @@
       {
         "command": "dwi.projectContext.select",
         "title": "Dwi Nov: Open Project"
+      },
+      {
+        "command": "dwi.projectContext.openPrompts",
+        "title": "Dwi Nov: Project Prompts"
       },
       {
         "command": "dwi.projectContext.new",
@@ -110,6 +126,11 @@
     "menus": {
       "view/title": [
         {
+          "command": "dwiNov.openHome",
+          "when": "view == dwi.projectPrompts || view == dwiNov.settings",
+          "group": "navigation@0"
+        },
+        {
           "command": "dwiNov.contextSources",
           "when": "view == dwiNov.home",
           "group": "context"
@@ -130,26 +151,16 @@
           "group": "navigation@2"
         },
         {
-          "command": "dwi.projectContext.initialize",
-          "when": "view == dwi.projectContext",
-          "group": "navigation@1"
-        },
-        {
-          "command": "dwi.projectContext.reviewContext",
-          "when": "view == dwi.projectContext",
-          "group": "navigation@2"
-        },
-        {
           "command": "dwi.projectContext.attachApprovedSources",
           "when": "view == dwiNov.home && dwi.projectContext.hasBoundPrompt",
           "group": "context"
         }
       ],
       "view/item/context": [
-        { "command": "dwi.projectContext.complete", "when": "view == dwi.projectContext && viewItem == projectContext.prompt", "group": "inline" },
-        { "command": "dwi.projectContext.archive", "when": "view == dwi.projectContext && viewItem == projectContext.prompt", "group": "inline" },
-        { "command": "dwi.projectContext.restore", "when": "view == dwi.projectContext && viewItem == projectContext.prompt", "group": "inline" },
-        { "command": "dwi.projectContext.hideRecent", "when": "view == dwi.projectContext && viewItem == projectContext.prompt", "group": "3_hide" }
+        { "command": "dwi.projectContext.complete", "when": "view == dwi.projectPrompts && viewItem == projectContext.prompt", "group": "inline" },
+        { "command": "dwi.projectContext.archive", "when": "view == dwi.projectPrompts && viewItem == projectContext.prompt", "group": "inline" },
+        { "command": "dwi.projectContext.restore", "when": "view == dwi.projectPrompts && viewItem == projectContext.prompt", "group": "inline" },
+        { "command": "dwi.projectContext.hideRecent", "when": "view == dwi.projectPrompts && viewItem == projectContext.prompt", "group": "3_hide" }
       ],
       "commandPalette": [
         {

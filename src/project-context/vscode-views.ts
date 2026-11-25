@@ -1,19 +1,36 @@
 import * as vscode from 'vscode';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { open, readFile, realpath } from 'node:fs/promises';
 import { basename, isAbsolute, relative, resolve } from 'node:path';
 import { contextCharacterLimit, type ContextSource as RuntimeContextSource } from '../core/context-sources';
 import { FileRecordStore } from './file-store';
-import { isApprovedContext, isProjectValue, type ApprovedContext, type ContextSource, type ProjectCandidate, type ProjectValue, type RecordHeader, type StoredRecord } from './contracts';
+import { isApprovedContext, isProjectValue, isPromptValue, type ApprovedContext, type ContextSource, type ProjectCandidate, type ProjectValue, type RecordHeader, type StoredRecord } from './contracts';
 import { ProjectContextService } from './service';
+import { readProjectSetup, type ProjectSetup, type ProjectSetupSource } from './setup';
 import { containsPath, hasObviousSecret, isSecretLikePath, resolveWorkspaceRoots, unsupportedStorageReason, type WorkspaceRoot } from './vscode-host';
 
 type Node = { label: string; description?: string; command?: string; projectId?: string; promptId?: string; contextValue?: string; collapsible?: vscode.TreeItemCollapsibleState };
 type ProjectEntry = { id: string; record: StoredRecord; value: ProjectValue; root?: WorkspaceRoot; available: boolean };
+export type PendingContextReview = {
+	id: string;
+	projectId: string;
+	revision: number;
+	basisFingerprint?: string;
+	sources: ContextSource[];
+};
+export type HomePrompt = { projectId: string; promptId: string; title: string; project: string; updatedAt: string };
+export type HomeState = { canStartProjectPrompt: boolean; lastPrompt?: HomePrompt };
 const RECENT_PROJECTS_KEY = 'dwi.projectContext.hiddenProjects';
 const MAX_HIDDEN_PROJECTS = 100;
 const RECENT_LIMIT = 20;
 const RECENT_PROMPTS_KEY = 'dwi.projectContext.recentPrompts';
+
+function hasSavedText(value: unknown): boolean {
+	if (!isPromptValue(value)) return false;
+	const checkpoint = value.checkpoint as {current?: {current?: {text?: unknown}}} | undefined;
+	const text = checkpoint?.current?.current?.text;
+	return typeof text === 'string' && !!text.trim();
+}
 
 /** Host adapter: the file store and service remain the sole owners of durable records. */
 export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscode.Disposable {
@@ -178,7 +195,6 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 
 	async initializeRoot(uri: vscode.Uri, name: string): Promise<string | undefined> {
 		this.trusted(); this.localUri(uri);
-		if (!vscode.workspace.workspaceFolders?.some(folder => folder.uri.toString() === uri.toString() || folder.uri.scheme === 'file' && folder.uri.fsPath === uri.fsPath)) throw new Error('Choose a current workspace folder.');
 		const roots = await resolveWorkspaceRoots();
 		const canonical = await realpath(uri.fsPath);
 		const root = roots.find(item => item.canonicalPath === canonical);
@@ -227,6 +243,200 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		try { return await realpath(entry.value.rootLocator) === entry.root.canonicalPath && entry.root.identity === entry.value.checkoutKey; } catch { return false; }
 	}
 
+	async setupState(projectId?: string) {
+		const trusted = vscode.workspace.isTrusted;
+		if (!trusted) return { trusted, roots: [], projects: [] };
+		const active = projectId ?? await this.getActiveProjectId();
+		if (projectId) await this.refresh(false);
+		const entry = this.entries.find(item => item.id === active && item.available);
+		const roots = this.roots
+			.filter((root, index, all) => all.findIndex(item => item.identity === root.identity) === index)
+			.filter(root => !this.entries.some(item => item.value.checkoutKey === root.identity))
+			.map(root => ({ id: root.identity, label: root.name, path: root.canonicalPath }));
+		const projects = this.entries.map(item => ({ id: item.id, name: item.record.summary.title, path: item.value.rootLocator, available: item.available }));
+		if (!entry?.root) return { trusted, roots, projects };
+		const setup = readProjectSetup(entry.value.draftSetup);
+		const context = entry.value.approvedContext;
+		const basisMatches = context && await this.checkoutFingerprint(entry.root) === context.basisFingerprint;
+		const approved = await Promise.all((context?.sources ?? []).map(async source => ({
+			reference: source.reference, capturedAt: source.capturedAt, sourceId: source.sourceId,
+			approved: !!basisMatches && await this.validateSetupExcerpt(entry.root!, setup, source),
+		})));
+		return { trusted, roots, projects, project: {
+			id: entry.id, name: entry.record.summary.title, path: entry.root.canonicalPath,
+			revision: entry.record.revision, setup, approved, canEdit: !entry.record.recovered,
+		} };
+	}
+
+	async linkProject(rootId: string, name: string) {
+		const root = (await resolveWorkspaceRoots()).find(item => item.identity === rootId);
+		if (!root || !name.trim() || name.length > 300 || hasObviousSecret(name)) throw new Error('Choose a workspace folder and enter a project name.');
+		const id = await this.initializeRoot(root.uri, name);
+		if (id) await this.selectProject(id);
+	}
+
+	async updateSetup(projectId: string, revision: number, operation: unknown) {
+		const { service } = await this.requireProject(projectId, true);
+		if (operation && typeof operation === 'object') {
+			const input = operation as { source?: object; brief?: object };
+			for (const fields of [input.source, input.brief]) {
+				if (!fields || typeof fields !== 'object') continue;
+				const values: unknown[] = Object.values(fields).flat();
+				if (values.some(value => typeof value === 'string' && hasObviousSecret(value))) {
+					throw new Error('Remove credentials from the project context before saving.');
+				}
+			}
+		}
+		await service.updateProjectSetup(projectId, revision, operation);
+		await this.refresh();
+	}
+
+	async sourceDetailsTitle(projectId: string, sourceId: string): Promise<string> {
+		const { entry } = await this.requireProject(projectId, true);
+		const source = readProjectSetup(entry.value.draftSetup).sources.find(item => item.id === sourceId);
+		if (!source) throw new Error('This source was removed from the project.');
+		return source.title;
+	}
+
+	async generateBriefDraft(projectId: string) {
+		const { entry } = await this.requireProject(projectId, true);
+		if (entry.record.recovered) throw new Error('The recovered project is read-only.');
+		const setup = readProjectSetup(entry.value.draftSetup);
+		const root = entry.root!;
+		const approved = entry.value.approvedContext;
+		const notes: string[] = [];
+		const evidenceRefs: string[] = [];
+		if (approved && await this.checkoutFingerprint(root) === approved.basisFingerprint) {
+			for (const source of this.orderedExcerpts(setup, approved.sources)) {
+				if (!await this.validateSetupExcerpt(root, setup, source)) continue;
+				const excerpt = source.excerpt.trim().replace(/\s+/gu, ' ');
+				if (!excerpt) continue;
+				const label = source.reference.length > 200 ? source.reference.slice(0, 199) + '…' : source.reference;
+				notes.push(`- ${label}: ${excerpt.length > 360 ? excerpt.slice(0, 359) + '…' : excerpt}`);
+				if (source.reference.length <= 200) evidenceRefs.push(source.reference);
+				if (notes.length === 8) break;
+			}
+		}
+		const summary = `Project: ${entry.record.summary.title}\nCheckout: ${root.name}`;
+		return {
+			revision: entry.record.revision,
+			brief: {
+				content: notes.length ? `${summary}\n\nApproved source notes\n${notes.join('\n')}` : summary,
+				unknowns: notes.length ? [] : ['Project objective and constraints'],
+				evidenceRefs,
+			},
+		};
+	}
+
+	async startSetupReview(projectId: string, sourceId?: string): Promise<PendingContextReview | undefined> {
+		const { entry, service } = await this.requireProject(projectId, true);
+		const root = entry.root!;
+		const project = await service.readProject(projectId);
+		if (!project || project.recovered || !isProjectValue(project.value)) throw new Error('Project context is unavailable for editing.');
+		const basisFingerprint = await this.checkoutFingerprint(root);
+		let sources: ContextSource[];
+		if (sourceId) {
+			const source = readProjectSetup(project.value.draftSetup).sources.find(item => item.id === sourceId);
+			if (!source?.enabled || source.category === 'connectors' || source.category === 'mcp') throw new Error('Choose an enabled local source.');
+			if (source.content.trim()) {
+				if (hasObviousSecret(source.content)) throw new Error('Sensitive source content cannot be reviewed.');
+				sources = [{ reference: source.title, excerpt: source.content, capturedAt: new Date().toISOString(), fingerprint: this.inlineFingerprint(source), sourceId, kind: 'inline' }];
+			} else {
+				const uri = this.sourceFile(root, source.reference);
+				if (!uri) throw new Error('Use a file path relative to the project checkout.');
+				sources = (await this.readSelectedSources(root, [uri])).map(item => ({ ...item, sourceId }));
+			}
+		} else {
+			const files = await vscode.window.showOpenDialog({
+				canSelectFiles: true, canSelectFolders: false, canSelectMany: true,
+				defaultUri: root.uri, openLabel: 'Review excerpts',
+			});
+			if (!files?.length) return;
+			sources = await this.readSelectedSources(root, files);
+		}
+		return { id: randomUUID(), projectId, revision: project.revision, basisFingerprint, sources };
+	}
+
+	async approveSetupReview(pending: PendingContextReview) {
+		const { projectId, revision, basisFingerprint } = pending;
+		const { entry } = await this.requireProject(projectId, true);
+		const root = entry.root!;
+		const project = entry.record;
+		if (project.revision !== revision) throw new Error('Project context changed. Open a new excerpt review.');
+		const basis = await this.checkoutFingerprint(root);
+		if (basis !== basisFingerprint) throw new Error('Checkout changed during review. Open a new excerpt review.');
+		const setup = readProjectSetup(entry.value.draftSetup);
+		const validate = (source: ContextSource) => this.validateSetupExcerpt(root, setup, source);
+		const current = entry.value.approvedContext;
+		const sources = [...pending.sources];
+		if (current && current.basisFingerprint === basis) {
+			for (const source of current.sources) {
+				if (sources.some(next => next.sourceId && next.sourceId === source.sourceId ||
+					!next.kind && !source.kind && next.reference === source.reference)) continue;
+				if (await validate(source)) sources.push(source);
+			}
+		}
+		if (sources.reduce((total, source) => total + source.excerpt.length, 0) > contextCharacterLimit || sources.length > 100) {
+			throw new Error('These excerpts exceed the project context limit.');
+		}
+		const approveExact = async (source: ContextSource) => {
+			if (!await validate(source)) throw new Error(`“${source.reference}” changed or is unavailable. Cancel and review the source again.`);
+			return true;
+		};
+		await this.service(root, approveExact).approveContext(projectId, {
+			consentedAt: new Date().toISOString(), basisFingerprint: basis, sources,
+		}, basis, revision);
+		await this.refresh();
+	}
+
+	async setupSnapshot(projectId: string, revision?: number) {
+		const { entry } = await this.requireProject(projectId, true);
+		const byConsent = new Map<string, { revision: number; snapshot: ApprovedContext }>();
+		for (const record of await this.store.readProjectRevisions(projectId, 100)) {
+			if (!isProjectValue(record.value) || record.value.checkoutKey !== entry.value.checkoutKey) continue;
+			const snapshot = record.value.approvedContext;
+			if (snapshot) byConsent.set(snapshot.consentedAt, { revision: record.revision, snapshot });
+		}
+		const snapshots = [...byConsent.values()];
+		const choice = revision === undefined ? snapshots[0] : snapshots.find(item => item.revision === revision);
+		if (revision !== undefined && !choice) throw new Error('This excerpt version is unavailable.');
+		return {
+			revision: choice?.revision,
+			sources: (choice?.snapshot.sources ?? []).map(({ reference, excerpt }) => ({ reference, excerpt })),
+			versions: snapshots.map(item => ({ revision: item.revision, consentedAt: item.snapshot.consentedAt })),
+		};
+	}
+
+	private sourceFile(root: WorkspaceRoot, reference: string): vscode.Uri | undefined {
+		if (!reference || isAbsolute(reference) || /^[A-Za-z]:|^\\/u.test(reference) ||
+			reference.split(/[\\/]/u).some(segment => segment === '..')) return undefined;
+		return vscode.Uri.file(resolve(root.canonicalPath, reference));
+	}
+
+	private inlineFingerprint(source: ProjectSetupSource) {
+		return createHash('sha256').update(JSON.stringify([source.category, source.title, source.content, source.reference])).digest('hex');
+	}
+
+	private async validateSetupExcerpt(root: WorkspaceRoot, setup: ProjectSetup, source: ContextSource): Promise<boolean> {
+		if (!source.sourceId) return this.validateApprovedSource(root, source);
+		const configured = setup.sources.find(item => item.id === source.sourceId);
+		if (!configured?.enabled || configured.category === 'connectors' || configured.category === 'mcp') return false;
+		if (source.kind === 'inline') {
+			return !hasObviousSecret(configured.content) && source.excerpt === configured.content &&
+				source.reference === configured.title && source.fingerprint === this.inlineFingerprint(configured);
+		}
+		const uri = this.sourceFile(root, configured.reference);
+		if (!uri || configured.content.trim()) return false;
+		try { await this.validateSelectedSource(root, uri, source); return true; }
+		catch { return false; }
+	}
+
+	private orderedExcerpts(setup: ProjectSetup, sources: ContextSource[]): ContextSource[] {
+		const order = new Map(setup.sources.map((source, index) => [source.id, index]));
+		return [...sources].sort((a, b) =>
+			(order.get(a.sourceId ?? '') ?? order.size) - (order.get(b.sourceId ?? '') ?? order.size));
+	}
+
 	private async requireProject(projectId: string, mutate = false): Promise<{ entry: ProjectEntry; service: ProjectContextService }> {
 		if (mutate) this.trusted();
 		await this.refresh();
@@ -238,6 +448,33 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 
 	async createPrompt(projectId: string, title: string, checkpoint?: unknown) { const { service } = await this.requireProject(projectId, true); const value = await service.createPrompt(projectId, title, checkpoint); await this.refresh(); return value; }
 	async readPrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId); return service.readPrompt(projectId, promptId); }
+	async homeState(): Promise<HomeState> {
+		if (!vscode.workspace.isTrusted) return {canStartProjectPrompt: false};
+		await this.refresh(false);
+		const available = this.entries.filter(entry => entry.available && entry.root);
+		const candidates = (await Promise.all(available.map(async entry => {
+			const headers = await this.store.list('prompt', entry.id);
+			return headers.filter(header => header.key.kind === 'prompt' && !header.summary.archivedAt &&
+				!entry.value.hiddenPromptIds.includes(header.key.promptId)).map(header => ({entry, header}));
+		}))).flat().sort((a, b) => b.header.summary.updatedAt.localeCompare(a.header.summary.updatedAt));
+		for (const {entry, header} of candidates) {
+			if (header.key.kind !== 'prompt') continue;
+			const record = await this.store.read(header.key).catch(() => undefined);
+			if (!record || record.summary.archivedAt || !hasSavedText(record.value)) continue;
+			return {canStartProjectPrompt: true, lastPrompt: {
+				projectId: entry.id, promptId: header.key.promptId, title: record.summary.title,
+				project: entry.record.summary.title, updatedAt: record.summary.updatedAt,
+			}};
+		}
+		return {canStartProjectPrompt: available.length > 0};
+	}
+
+	async canOpenHomePrompt(prompt: HomePrompt): Promise<boolean> {
+		const {entry, service} = await this.requireProject(prompt.projectId, true);
+		if (entry.value.hiddenPromptIds.includes(prompt.promptId)) return false;
+		const record = await service.readPrompt(prompt.projectId, prompt.promptId);
+		return !!record && !record.summary.archivedAt && hasSavedText(record.value);
+	}
 	private async rememberPrompt(projectId: string, promptId: string): Promise<void> {
 		const entry = this.entries.find(item => item.id === projectId);
 		const record = entry?.root ? await this.service(entry.root).readPrompt(projectId, promptId).catch(() => undefined) : undefined;
@@ -247,6 +484,7 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 	}
 	async touchPrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.touchPrompt(projectId, promptId); await this.rememberPrompt(projectId, promptId); await this.refresh(); return value; }
 	async listPrompts(projectId: string) { const { service } = await this.requireProject(projectId); return service.listPrompts(projectId); }
+	async listRecentPrompts(projectId: string) { const { service } = await this.requireProject(projectId); return service.listRecents(projectId, RECENT_LIMIT); }
 	async markComplete(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.markComplete(projectId, promptId); await this.refresh(); return value; }
 	async archivePrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.archivePrompt(projectId, promptId); await this.refresh(); return value; }
 	async restorePrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.restorePrompt(projectId, promptId); await this.refresh(); return value; }
@@ -263,33 +501,16 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		this.trusted();
 		const selected = await this.selectProject(projectId);
 		if (!selected) return;
-		const { entry, service } = await this.requireProject(selected, true);
-		const basis = await this.checkoutFingerprint(entry.root!);
-		const project = await service.readProject(selected);
-		if (!project) throw new Error('Project record is unavailable.');
-		const files = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, canSelectMany: true, openLabel: 'Review excerpts' });
-		if (!files?.length) return;
-		const sources = await this.readSelectedSources(entry.root!, files);
-		const approved: ApprovedContext = { consentedAt: new Date().toISOString(), basisFingerprint: basis, sources };
-		const preview = sources.map(source => `--- ${source.reference} ---\n${source.excerpt}`).join('\n\n');
+		const pending = await this.startSetupReview(selected);
+		if (!pending) return;
+		const preview = pending.sources.map(source => `--- ${source.reference} ---\n${source.excerpt}`).join('\n\n');
 		const previewContent = `Review these exact excerpts before approval.\n\n${preview}`;
 		const document = await vscode.workspace.openTextDocument({ language: 'markdown', content: previewContent });
 		const editor = await vscode.window.showTextDocument(document, { preview: false });
 		const answer = await vscode.window.showInformationMessage('Review the open excerpts, then approve them for reviewer context.', 'Approve');
 		if (answer !== 'Approve') return;
 		if (document.isClosed || editor.document !== document || document.getText() !== previewContent) throw new Error('Approval preview changed or closed; review the excerpts again.');
-		const currentBasis = await this.checkoutFingerprint(entry.root!);
-		if (currentBasis !== basis) throw new Error('Checkout changed during review; review context again.');
-		for (let i = 0; i < sources.length; i++) await this.validateSelectedSource(entry.root!, files[i], sources[i]);
-		const sourceByReference = new Map(sources.map(source => [source.reference, source]));
-		const approvalService = this.service(entry.root!, source => {
-			const expected = sourceByReference.get(source.reference);
-			return expected && expected.fingerprint === source.fingerprint && expected.excerpt === source.excerpt
-				? this.validateApprovedSource(entry.root!, source)
-				: Promise.resolve(false);
-		});
-		await approvalService.approveContext(selected, approved, basis, project.revision);
-		await this.refresh();
+		await this.approveSetupReview(pending);
 	}
 
 	private async readSelectedSources(root: WorkspaceRoot, files: readonly vscode.Uri[]): Promise<ContextSource[]> {
@@ -345,17 +566,22 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		if (!project || !isProjectValue(project.value) || !project.value.approvedContext || !isApprovedContext(project.value.approvedContext)) return [];
 		const approved = project.value.approvedContext;
 		const currentBasis = await this.checkoutFingerprint(entry.root!);
+		if (currentBasis !== approved.basisFingerprint) {
+			await vscode.window.showInformationMessage('Approved context basis is now stale; review sources before attaching.');
+			return [];
+		}
+		const setup = readProjectSetup(project.value.draftSetup);
+		const categories = new Map(setup.sources.map(source => [source.id, source.category]));
 		const stale: string[] = [];
 		const valid: RuntimeContextSource[] = [];
-		for (const source of approved.sources) {
-			const uri = vscode.Uri.file(resolve(entry.root!.canonicalPath, source.reference));
-			try { await this.validateSelectedSource(entry.root!, uri, source); valid.push({ id: `${projectId}:${project.revision}:${source.fingerprint ?? createHash('sha256').update(source.reference).digest('hex')}`, label: `${source.reference} · approved ${project.revision}`, category: 'documents', content: source.excerpt }); }
-			catch { stale.push(source.reference); }
+		for (const source of this.orderedExcerpts(setup, approved.sources)) {
+			if (!await this.validateSetupExcerpt(entry.root!, setup, source)) { stale.push(source.reference); continue; }
+			const category = categories.get(source.sourceId ?? '') ?? 'documents';
+			if (category === 'connectors' || category === 'mcp') continue;
+			const id = `${projectId}:${source.sourceId ?? createHash('sha256').update(source.reference).digest('hex')}`;
+			valid.push({ id, label: source.reference, category, content: source.excerpt });
 		}
-		if (currentBasis !== approved.basisFingerprint || stale.length) {
-			if (stale.length) await vscode.window.showWarningMessage(`Some approved context sources changed and were not attached: ${stale.join(', ')}`);
-			else await vscode.window.showInformationMessage('Approved context basis is now stale; review sources before relying on them.');
-		}
+		if (stale.length) await vscode.window.showWarningMessage(`Some approved context sources changed or were disabled and were not attached: ${stale.join(', ')}`);
 		return valid;
 	}
 
@@ -364,7 +590,8 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		if (!vscode.workspace.isTrusted) return unknown;
 		const {entry, service} = await this.requireProject(projectId, true);
 		const project = await service.readProject(projectId);
-		const approved = project && isProjectValue(project.value) ? project.value.approvedContext : undefined;
+		const value = project && isProjectValue(project.value) ? project.value : undefined;
+		const approved = value?.approvedContext;
 		const root = entry.root;
 		if (!root || !approved?.sources.length || await this.checkoutFingerprint(root) !== approved.basisFingerprint) return unknown;
 		const words = wording.toLowerCase().match(/[a-z][\w./-]{3,}/gu) ?? [];
@@ -374,9 +601,10 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		if (!terms.length) return unknown;
 		let complete = approved.sources.length <= 100;
 		const references: import('../core/step-three').Reference[] = [];
-		for (const source of approved.sources.slice(0, 100)) {
+		const setup = readProjectSetup(value?.draftSetup);
+		for (const source of this.orderedExcerpts(setup, approved.sources).slice(0, 100)) {
 			signal.throwIfAborted();
-			if (!await this.validateApprovedSource(root, source)) { complete = false; continue; }
+			if (!await this.validateSetupExcerpt(root, setup, source)) { complete = false; continue; }
 			const path = source.reference.toLowerCase();
 			const lines = source.excerpt.split(/\r?\n/u);
 			const line = lines.findIndex(value => {

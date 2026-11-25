@@ -15,6 +15,7 @@ import {
   resolveCandidate,
   StoredRecord,
 } from './contracts';
+import { reviseProjectSetup } from './setup';
 
 export class ProjectContextError extends Error {
   constructor(message: string) {
@@ -148,16 +149,31 @@ export class ProjectContextService {
     return this.updateProject(projectId, project => ({ ...project, draftSetup: copy(draftSetup) }));
   }
 
+  async updateProjectSetup(projectId: string, expectedRevision: number, operation: unknown): Promise<StoredRecord> {
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
+      throw new ProjectContextError('Invalid project revision');
+    }
+    return this.updateProject(projectId, project => {
+      const draftSetup = reviseProjectSetup(project.draftSetup, operation, () => this.host.promptId());
+      return draftSetup === project.draftSetup ? project : { ...project, draftSetup };
+    }, expectedRevision);
+  }
+
   private async updateProject(
     projectId: string,
     update: (project: ProjectValue) => ProjectValue,
+    expectedRevision?: number,
   ): Promise<StoredRecord> {
     const key = this.projectKey(projectId);
     const record = mutable(await this.store.read(key));
     if (!record || !isProjectValue(record.value)) {
       throw new ProjectContextError('Project unavailable or corrupt');
     }
-    return this.write(key, record, this.summary(record.summary.title, record.summary), update(record.value));
+    if (expectedRevision !== undefined && record.revision !== expectedRevision) {
+      throw new ProjectContextError('Concurrent update conflict');
+    }
+    const value = update(record.value);
+    return value === record.value ? record : this.write(key, record, this.summary(record.summary.title, record.summary), value);
   }
 
   async listProjects(): Promise<RecordHeader[]> {

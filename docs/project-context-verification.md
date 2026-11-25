@@ -65,6 +65,7 @@ Screenshots are available locally when that evidence folder is accessible:
 
 ## Boundaries and remaining checks
 
+- **Known issue on merged `13c4eef`: reopening a saved clean draft drops Step 3.** On Linux ARM64, enter `Please review the parser documentation today.` in Step 1, click **Next** once, wait for Step 3, then save and reopen the project prompt. A focused check using the same sidebar commands and JSON checkpoint round trip restored the exact input text but returned to `draft` with no proposal, even though the checkpoint contained it. The restore path requires the underlying draft to be `ready`, while this sidebar route still has state `editor`. The existing checkpoint suite passed and covers a different route that marks the draft `ready` before rewriting. Fix deferred.
 - Native Windows and macOS target validation remain pending; Linux virtual-display results do not establish native UI behavior on those platforms.
 - The guest reports Git is unavailable. Git fingerprint and branch logic were exercised in pure synthetic coverage; switching branches against a live guest repository remains unverified.
 - No Latitude devices were available for target-hardware validation.

@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { isProjectValue, isPromptValue } = require('../out/project-context/contracts');
 const { ProjectContextError, ProjectContextService } = require('../out/project-context/service');
+const { readProjectSetup } = require('../out/project-context/setup');
 
 class MemoryStore {
   records = new Map();
@@ -216,6 +217,32 @@ class MemoryStore {
   const otherId = 'project-other';
   assert.equal((await firstWindow.listRecents(otherId)).length, 0);
   await assert.rejects(() => firstWindow.createPrompt(otherId, 'isolated'), ProjectContextError);
+
+  const legacy = { initialized: true };
+  let setupRecord = await firstWindow.saveDraftSetup(projectId, legacy);
+  assert.deepEqual(readProjectSetup(setupRecord.value.draftSetup), {
+    brief: { content: '', unknowns: [], evidenceRefs: [] }, sources: [],
+  });
+  const editSetup = async operation => {
+    setupRecord = await firstWindow.updateProjectSetup(projectId, setupRecord.revision, operation);
+    return readProjectSetup(setupRecord.value.draftSetup);
+  };
+  const brief = { content: 'Release brief', unknowns: ['Release date'], evidenceRefs: ['README.md'] };
+  assert.deepEqual((await editSetup({ type: 'brief', brief })).brief, brief);
+  assert.deepEqual(setupRecord.value.draftSetup.legacyDraftSetup, legacy);
+  const template = { title: 'Design note', enabled: true, reference: '', content: 'Review the design', provenance: '', lifetime: '' };
+  await editSetup({ type: 'add', source: { ...template, category: 'documents' } });
+  await editSetup({ type: 'add', source: { ...template, category: 'rules' } });
+  const { sources: [firstSource, ruleSource, nextSource] } = await editSetup({ type: 'add', source: { ...template, category: 'documents' } });
+  assert.deepEqual((await editSetup({ type: 'move', id: nextSource.id, direction: -1 })).sources.map(source => source.id),
+    [nextSource.id, ruleSource.id, firstSource.id]);
+  assert.equal((await editSetup({ type: 'toggle', id: nextSource.id, enabled: false })).sources[0].enabled, false);
+  await assert.rejects(() => secondWindow.updateProjectSetup(projectId, setupRecord.revision - 1,
+    { type: 'remove', id: firstSource.id }), /Concurrent update conflict/);
+  await assert.rejects(() => editSetup({ type: 'add', source: { ...template, category: 'connectors', reference: 'catalog' } }), /cannot contain inline text/);
+  await assert.rejects(() => editSetup({ type: 'add', source: { ...template, category: 'repository', reference: '../secret', content: '' } }), /checkout-relative/);
+  assert.deepEqual((await editSetup({ type: 'remove', id: firstSource.id })).sources.map(source => source.id),
+    [nextSource.id, ruleSource.id]);
 
   const recoveredProject = structuredClone(await firstWindow.readProject(projectId));
   recoveredProject.recovered = true;

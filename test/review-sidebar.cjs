@@ -171,6 +171,13 @@ module.exports = async function verifySidebar() {
 	};
 	try {
 		await ensure(() => panel.snapshot?.phase === 'draft', 'initial sync');
+		click('focus-home');
+		await ensure(() => !panel.el('home-page').hidden && !panel.el('home-new-prompt').disabled, 'Home loads without a saved prompt');
+		assert.equal(panel.el('focus-home').getAttribute('aria-current'), 'page');
+		assert.equal(panel.el('home-last').hidden, true);
+		assert.equal(panel.el('home-recents').hidden, true);
+		click('focus-draft');
+		await ensure(() => panel.el('home-page').hidden, 'draft remains available from the sidebar');
 		assert.equal(panel.el('request').hidden, false);
 		assert.equal(panel.el('request').ownerDocument.getElementById('result-pane'), null);
 		assert.equal(panel.el('review').disabled, true);
@@ -185,6 +192,11 @@ module.exports = async function verifySidebar() {
 		await ensure(() => panel.snapshot.entryStatus === 'noise', 'repetitive filler with enough words');
 		assert.equal(panel.el('review').disabled, true);
 		assert.equal(panel.el('request').ownerDocument.getElementById('result-pane'), null);
+		click('focus-home');
+		await ensure(() => !panel.el('home-page').hidden, 'Home opens from an existing Scratch draft');
+		click('home-scratch');
+		await ensure(() => panel.el('home-page').hidden, 'Open Scratch returns to the existing draft');
+		assert.equal(panel.el('request').value, 'aaa bbb ccc ddd eee');
 		click('open-project-context');
 		await ensure(() => extension.contexts.get('dwiNov.projectContextOpen'), 'Project Context rail navigation');
 		await extension.commands.get('dwiNov.returnToDraft')();

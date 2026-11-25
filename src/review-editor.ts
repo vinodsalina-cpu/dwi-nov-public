@@ -14,12 +14,14 @@ import { taskLabels, modalities } from './core/prompt-mapping';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { acceptsSetting, type PanelSettings, type SettingKey, type SettingsPage } from './review-settings';
+import type { HomePrompt, HomeState } from './project-context/vscode-views';
 
 function icon(name: string): string {
 	return `<span class="codicon codicon-${name}" aria-hidden="true"></span>`;
 }
 
-export type PanelPage = 'draft' | 'logs' | SettingsPage;
+export type PanelPage = 'home' | 'draft' | 'logs' | SettingsPage;
+type HomeAction = 'last' | 'new' | 'scratch' | 'recents';
 type StagedInput = {flow: ReviewWorkflow; id: number; branch: number; base: string; dispose: () => void};
 type PanelServices = {
 	logs: ReviewLogs;
@@ -27,6 +29,8 @@ type PanelServices = {
 	update(key: SettingKey, value: unknown): Promise<void>;
 	openSettings(): Promise<void>;
 	openProjectContext(): Promise<void>;
+	homeState(): Promise<HomeState>;
+	homeAction(action: HomeAction, lastPrompt?: HomePrompt): Promise<void>;
 };
 type LogQuery = {type: 'log-list' | 'log-read'; id?: unknown; token?: unknown; before?: unknown; seq?: unknown};
 
@@ -94,6 +98,9 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		webview.options = { enableScripts: true, localResourceRoots: [media] };
 		let disposed = false;
 		let handling = false;
+		let homeRequest = 0;
+		let homePrompt: HomePrompt | undefined;
+		let homeActionPending = false;
 		let previewGeneration = 0;
 		let staged = this.parkedInput;
 		this.parkedInput = undefined;
@@ -143,7 +150,26 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 							await panels.openProjectContext();
 							return;
 						case 'panel-page':
-							if (message.page === 'draft' || message.page === 'logs') this.showPage(message.page, {id: parseStepId(message.id)});
+							if (message.page === 'home' || message.page === 'draft' || message.page === 'logs') this.showPage(message.page, {id: parseStepId(message.id)});
+							return;
+						case 'home-state': {
+							if (this.route.page !== 'home') return;
+							const request = ++homeRequest;
+							const {canStartProjectPrompt, lastPrompt} = await panels.homeState();
+							if (request !== homeRequest || this.route.page !== 'home') return;
+							homePrompt = lastPrompt;
+							post({type: 'home-state', state: {canStartProjectPrompt, lastPrompt: lastPrompt && {
+								title: lastPrompt.title, project: lastPrompt.project, updatedAt: lastPrompt.updatedAt,
+							}}});
+							return;
+						}
+						case 'home-action':
+							if (this.route.page === 'home' && !homeActionPending &&
+								(message.action === 'last' || message.action === 'new' || message.action === 'scratch' || message.action === 'recents')) {
+								homeActionPending = true;
+								try { await panels.homeAction(message.action, homePrompt); }
+								finally { homeActionPending = false; }
+							}
 							return;
 						case 'panel-setting': {
 							const {key, value} = message;
@@ -309,7 +335,8 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 </head>
 <body>
 	<aside class="panel-rail" aria-label="Modules">
-		<button id="focus-draft" type="button" aria-label="Focus draft" title="Focus draft" aria-current="page">${icon('edit')}</button>
+		<button id="focus-home" type="button" aria-label="Home" title="Home"${this.route.page === 'home' ? ' aria-current="page"' : ''}>${glyph('M2 7l6-5 6 5v7H9.5v-4h-3v4H2z')}</button>
+		<button id="focus-draft" type="button" aria-label="Focus draft" title="Focus draft"${this.route.page === 'draft' ? ' aria-current="page"' : ''}>${icon('edit')}</button>
 		${actionButton('open-project-context', 'Project Context', glyph('M2 4h4l1.5 2H14v7H2zM5 8.5h6M5 10.5h4'))}
 		<div class="rail-bottom">
 			${actionButton('open-settings', 'Settings', icon('settings-gear'))}
@@ -317,7 +344,22 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		</div>
 	</aside>
 	<main class="workbench">
-		<div class="sheet">
+		<section class="home-page" id="home-page" aria-labelledby="home-heading"${this.route.page === 'home' ? '' : ' hidden'}>
+			<header><h2 id="home-heading">Home</h2><span>DWI</span></header>
+			<section class="home-feature" id="home-last" aria-label="Last saved prompt" hidden>
+				<div class="home-caption">${icon('history')} Last saved prompt</div>
+				<h3 id="home-last-title"></h3>
+				<p class="home-meta" id="home-last-meta"></p>
+				<button class="home-primary" id="home-open-last" type="button">Open last prompt ${glyph('M3 8h10M9 4l4 4-4 4')}</button>
+			</section>
+			<div class="home-actions">
+				<button class="home-action" id="home-new-prompt" type="button" disabled>${glyph('M8 3v10M3 8h10')}<span id="home-new-label">New project prompt</span></button>
+				<button class="home-action" id="home-scratch" type="button">${icon('edit')} Open Scratch</button>
+			</div>
+			<button class="home-link" id="home-recents" type="button" hidden>View recent prompts ${icon('chevron-right')}</button>
+			<p id="home-status" role="status"></p>
+		</section>
+		<div class="sheet"${this.route.page === 'home' ? ' hidden' : ''}>
 			<nav class="steps" aria-label="Draft steps">
 				<button id="step-1" type="button" aria-label="Step 1: Input" data-step-name="Input" aria-current="step">1</button>
 				<button id="step-2" type="button" aria-label="Step 2: Suggested edits" data-step-name="Suggested edits" hidden>2</button>

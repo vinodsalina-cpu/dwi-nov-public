@@ -62,6 +62,21 @@ describe('FileRecordStore', () => {
 		await assert.rejects(store.write({ kind: 'project', projectId: '' }, null, input('bad', {})), TypeError);
 	}));
 
+	it('reads bounded project history newest first and skips invalid payloads and incomplete slots', async () => fixture(async root => {
+		const store = new FileRecordStore(root);
+		const project = { kind: 'project', projectId: key.projectId };
+		for (let revision = 1; revision <= 3; revision++) {
+			await store.write(project, revision === 1 ? null : revision - 1, input(`Revision ${revision}`, { revision }));
+		}
+		const dir = join(root, 'projects', safePart(project.projectId), 'project');
+		await writeFile(join(dir, '2', 'payload.json'), '{broken');
+		await mkdir(join(dir, '4'));
+		await mkdir(join(dir, '.stage-in-progress'));
+		assert.deepEqual((await store.readProjectRevisions(project.projectId, 5)).map(record => [record.revision, record.value.revision]), [[3, 3], [1, 1]]);
+		assert.deepEqual((await store.readProjectRevisions(project.projectId, 1)).map(record => record.revision), [3]);
+		assert.deepEqual(await store.readProjectRevisions(project.projectId, 0), []);
+	}));
+
 	it('stores case-distinct identifiers in distinct portable paths', async () => fixture(async root => {
 		const store = new FileRecordStore(root);
 		const upper = { kind: 'project', projectId: 'Project-A' };

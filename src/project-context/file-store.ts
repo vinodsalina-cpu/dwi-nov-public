@@ -6,6 +6,7 @@ import type { RecordHeader, RecordInput, RecordKey, RecordStore, StoredRecord, W
 
 const FORMAT_VERSION = 1;
 const MAX_ATTEMPTS = 4;
+const MAX_HISTORY_RESULTS = 100;
 type DiskRecord = { formatVersion: number; key: RecordKey; revision: number; summary: RecordInput['summary'] };
 
 export class RecordCorruptionError extends Error {
@@ -95,6 +96,20 @@ export class FileRecordStore implements RecordStore {
 		const found = await this.scan(key);
 		if (!found.record && found.anySlot) throw new RecordCorruptionError('No valid committed version exists for this record');
 		return found.record;
+	}
+	async readProjectRevisions(projectId: string, limit: number): Promise<StoredRecord[]> {
+		const key: RecordKey = { kind: 'project', projectId };
+		validateKey(key);
+		if (!Number.isSafeInteger(limit) || limit < 0) throw new TypeError('Invalid project history limit');
+		if (limit === 0) return [];
+		const maximum = Math.min(limit, MAX_HISTORY_RESULTS);
+		const records: StoredRecord[] = [];
+		for (const { slot, directory } of await this.slots(key)) {
+			const record = await this.readSlot(key, slot, directory);
+			if (record) records.push(record);
+			if (records.length === maximum) break;
+		}
+		return records;
 	}
 	async list(kind: RecordKey['kind'], projectId?: string): Promise<RecordHeader[]> {
 		if (kind !== 'project' && kind !== 'prompt') throw new TypeError('Invalid record kind');

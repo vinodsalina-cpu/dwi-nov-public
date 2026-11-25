@@ -37,6 +37,8 @@ export type ProjectValue = {
 };
 
 export type ContextSource = {
+  sourceId?: string;
+  kind?: 'inline';
   reference: string;
   excerpt: string;
   capturedAt: string;
@@ -101,6 +103,8 @@ export function isStoredRecord(v: unknown): v is StoredRecord {
 
 export function isContextSource(v: unknown): v is ContextSource {
   return object(v) && str(v.reference) && str(v.excerpt) && date(v.capturedAt) &&
+    (v.sourceId === undefined || (str(v.sourceId) && /^[A-Za-z0-9._~-]{1,200}$/.test(v.sourceId))) &&
+    (v.kind === undefined || (v.kind === 'inline' && v.sourceId !== undefined)) &&
     (v.fingerprint === undefined || str(v.fingerprint));
 }
 

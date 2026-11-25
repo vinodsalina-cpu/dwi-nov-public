@@ -16,10 +16,13 @@ suite('Dwi Nov extension', () => {
 			['dwiNov'],
 		);
 		assert.ok(extension.packageJSON.contributes.views.dwiNov.some((view: {id: string}) => view.id === 'dwi.projectContext'));
-		assert.ok(extension.packageJSON.contributes.views.dwiNov.find((view: {id: string}) => view.id === 'dwi.projectContext')?.type !== 'webview', 'Project Context uses native VS Code views');
+		assert.equal(extension.packageJSON.contributes.views.dwiNov.find((view: {id: string}) => view.id === 'dwi.projectContext')?.type, 'webview');
+		assert.ok(extension.packageJSON.contributes.views.dwiNov.some((view: {id: string}) => view.id === 'dwi.projectPrompts'));
 
 		const commands = await vscode.commands.getCommands(true);
 		assert.ok(commands.includes('dwiNov.open'), 'Open command should be registered');
+		assert.ok(commands.includes('dwiNov.openHome'), 'Home command should be registered');
+		assert.ok(extension.packageJSON.activationEvents.includes('onStartupFinished'), 'Home activates at startup');
 		assert.ok(commands.includes('dwiNov.contextSources'), 'Context Sources should be registered');
 		for (const command of ['dwi.projectContext.initialize', 'dwi.projectContext.new', 'dwi.projectContext.open', 'dwi.projectContext.complete', 'dwi.projectContext.archive', 'dwi.projectContext.restore', 'dwi.projectContext.reviewContext']) {
 			assert.ok(commands.includes(command), `${command} should be registered`);
@@ -131,12 +134,14 @@ suite('Dwi Nov extension', () => {
 		const root = vscode.workspace.workspaceFolders![0];
 		const projectId = await views.initializeRoot(root.uri, 'Extension host fixture');
 		assert.ok(projectId);
+		assert.deepEqual(await views.homeState(), {canStartProjectPrompt: true}, 'Home omits the card when there is no saved prompt');
 		const children = await views.getChildren();
 		assert.ok(children.some(node => node.label === 'Extension host fixture'), 'active project header is visible at the tree root');
 		assert.ok(children.some(node => node.label === 'New prompt'), 'active project actions are visible at the tree root');
 		const created = await api.createProjectPrompt(projectId, 'Durable checkpoint');
 		assert.ok(created);
 		const promptId = created.promptId;
+		assert.equal((await views.homeState()).lastPrompt, undefined, 'creating a blank prompt does not fill Home');
 		await vscode.commands.executeCommand('dwi.projectContext.open', {projectId, promptId});
 		const text = 'A durable prompt checkpoint for the extension host.';
 		let snapshot = api.getSnapshot();
@@ -149,9 +154,13 @@ suite('Dwi Nov extension', () => {
 			stored = await views.readPrompt(projectId, promptId);
 		}
 		assert.equal((stored?.value as {checkpoint?: {current?: {current?: {text?: string}}}} | undefined)?.checkpoint?.current?.current?.text, text, 'saved checkpoint contains the edited prompt');
+		const lastPrompt = (await views.homeState()).lastPrompt;
+		assert.equal(lastPrompt?.promptId, promptId, 'Home finds the saved prompt before it has been reopened');
+		assert.equal(lastPrompt?.title, 'Durable checkpoint');
 		await vscode.commands.executeCommand('dwiNov.scratch');
 		assert.equal(api.getSnapshot().text, '');
 		await vscode.commands.executeCommand('dwi.projectContext.archive', {projectId, promptId});
+		assert.equal((await views.homeState()).lastPrompt, undefined, 'Home omits an archived prompt');
 		await vscode.commands.executeCommand('dwi.projectContext.restore', {projectId, promptId});
 		await vscode.commands.executeCommand('dwi.projectContext.open', {projectId, promptId});
 		snapshot = api.getSnapshot();
