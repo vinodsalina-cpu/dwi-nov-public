@@ -88,10 +88,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Native Node.js startup failed.' }
     & npm.cmd ci --ignore-scripts --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw 'Locked dependency installation failed.' }
-    & npm.cmd run test:project-context
-    if ($LASTEXITCODE -ne 0) { throw 'Project Context tests failed.' }
-    & npm.cmd run test:review
-    if ($LASTEXITCODE -ne 0) { throw 'Review workflow tests failed.' }
+    $failures = @()
+    foreach ($suite in @('test:project-context', 'test:review')) {
+        & npm.cmd run $suite
+        if ($LASTEXITCODE -ne 0) { $failures += $suite }
+    }
 
     if ($env:DWI_WINDOWS_PACKAGE -eq 'true') {
         $assetZip = Join-Path $scratch 'modernbert-v13.zip'
@@ -115,8 +116,11 @@ try {
         $installed = Join-Path $scratch 'unpacked-vsix'
         [IO.Compression.ZipFile]::ExtractToDirectory($vsix, $installed)
         & node scripts/ci-windows-inference.cjs (Join-Path $installed 'extension') $report
-        if ($LASTEXITCODE -ne 0) { throw 'Packaged native inference failed.' }
+        if ($LASTEXITCODE -ne 0) { $failures += 'packaged native inference' }
+        & node test/windows-project-prompts.cjs (Join-Path $installed 'extension') $report $scratch
+        if ($LASTEXITCODE -ne 0) { $failures += 'VS Code prompt scenarios' }
     }
+    if ($failures.Count) { throw ('Failed Windows checks: ' + ($failures -join ', ')) }
 }
 finally {
     New-Item -ItemType File -Force $stopFile | Out-Null
