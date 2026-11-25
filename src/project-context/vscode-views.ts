@@ -128,7 +128,7 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 	private recentProjectNodes(): Node[] {
 		const hidden = new Set(this.context.globalState.get<string[]>(RECENT_PROJECTS_KEY, []));
 		return [...this.entries].filter(entry => !hidden.has(entry.id)).sort((a, b) => b.record.summary.updatedAt.localeCompare(a.record.summary.updatedAt)).slice(0, RECENT_LIMIT).map(entry => ({ label: entry.record.summary.title, description: entry.available ? entry.root?.canonicalPath : 'Unavailable checkout', command: 'dwi.projectContext.select', projectId: entry.id, contextValue: 'projectContext.project', collapsible: vscode.TreeItemCollapsibleState.None }));
- 	}
+	}
 
 	private recentPromptNodes(items: Array<{ projectId: string; promptId: string; title: string; updatedAt: string }>): Node[] {
 		return items.slice(0, RECENT_LIMIT).map(prompt => ({ label: prompt.title, description: `${prompt.updatedAt} · ${this.entries.some(entry => entry.id === prompt.projectId && entry.available) ? 'Available' : 'Unavailable project'}`, command: 'dwi.projectContext.open', projectId: prompt.projectId, promptId: prompt.promptId, contextValue: 'projectContext.prompt' }));
@@ -154,11 +154,7 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		const recents = await service.listRecents(projectId, RECENT_LIMIT);
 		const promptNode = (item: RecordHeader): Node => ({ label: item.summary.title, description: item.summary.updatedAt, command: 'dwi.projectContext.open', projectId, promptId: item.key.kind === 'prompt' ? item.key.promptId : undefined, contextValue: 'projectContext.prompt' });
 		if (group === 'projectContext.projectRecents') return recents.map(promptNode);
-		if (!group) {
-			nodes.splice(0, 1, { label: entry.record.summary.title, description: this.checkoutDescription(entry.root), contextValue: 'projectContext.project', command: 'dwi.projectContext.select', projectId });
-			nodes.push({ label: `Recent (${recents.length})`, contextValue: 'projectContext.projectRecents', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
-		}
-		if (!group || group === 'projectContext.projectRecents') nodes.push({ label: `Recent (${recents.length})`, contextValue: 'projectContext.projectRecents', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
+		nodes.push({ label: `Recent (${recents.length})`, contextValue: 'projectContext.projectRecents', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
 		if (group !== 'projectContext.activeGroup') nodes.push({ label: `Active (${active.length})`, contextValue: 'projectContext.activeGroup', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
 		if (group !== 'projectContext.completedGroup') nodes.push({ label: `Completed (${completed.length})`, contextValue: 'projectContext.completedGroup', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
 		if (group !== 'projectContext.archivedGroup') nodes.push({ label: `Archived (${archived.length})`, contextValue: 'projectContext.archivedGroup', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
