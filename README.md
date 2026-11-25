@@ -26,9 +26,9 @@ Run `npm run compile` for a one-time build, `npm run watch` for file watching, o
 
 ### GitLab Windows Intel runner
 
-Use **Build → Pipelines → New pipeline** in the private GitLab project and select the ref that points to the revision under test. API-triggered pipelines also work. The job installs checksum-pinned Node.js 22 x64 and the locked dependencies, then compiles DWI. It records the commit, CPU model, RAM, and five-second VM resource samples under `reports/win32-x64/`. The job trace contains the build output. Project test suites use the local Linux runner described in [AGENTS.md](AGENTS.md).
+Use **Build → Pipelines → New pipeline** in the private GitLab project and select the ref that points to the revision under test. API-triggered pipelines also work. The Windows pilot installs checksum-pinned Node.js 22 x64 and the locked dependencies, then runs the Project Context and review suites. It records the commit, CPU model, RAM, and five-second VM resource samples under `reports/win32-x64/`. The job trace contains the test output.
 
-For a Windows VSIX build, upload `modernbert-v13.zip` to the same project's generic package registry as package `dwi-modernbert`, version `v13`, file `modernbert-v13.zip`. The expected archive SHA-256 is `8788876e7dde50f4ea054f8e1a50d40da4e07fc01ee2f9348238d277f6cd0178`. Select `DWI_WINDOWS_PACKAGE=true` when starting the pipeline. Packaging loads the Windows native modules and verifies each graph and tokenizer digest. Download the VSIX, its checksum and resource reports from the job artifacts.
+For a Windows VSIX build, upload `modernbert-v13.zip` to the same project's generic package registry as package `dwi-modernbert`, version `v13`, file `modernbert-v13.zip`. The expected archive SHA-256 is `8788876e7dde50f4ea054f8e1a50d40da4e07fc01ee2f9348238d277f6cd0178`. Select `DWI_WINDOWS_PACKAGE=true` when starting the pipeline. The job checks the individual model files, packages the VSIX, then unpacks it and runs a native rewrite from its contents. Download the VSIX, its checksum, cold inference timing and resource reports from the job artifacts.
 
 ### Local Linux test suites
 

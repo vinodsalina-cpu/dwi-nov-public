@@ -4,6 +4,7 @@
 .vscodeignore
 .gitlab-ci.yml
 scripts/ci-windows-build.ps1
+scripts/ci-windows-inference.cjs
 reports/**
 src/**
 test/**

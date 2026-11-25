@@ -88,8 +88,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Native Node.js startup failed.' }
     & npm.cmd ci --ignore-scripts --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { throw 'Locked dependency installation failed.' }
-    & npm.cmd run compile
-    if ($LASTEXITCODE -ne 0) { throw 'DWI compilation failed.' }
+    & npm.cmd run test:project-context
+    if ($LASTEXITCODE -ne 0) { throw 'Project Context tests failed.' }
+    & npm.cmd run test:review
+    if ($LASTEXITCODE -ne 0) { throw 'Review workflow tests failed.' }
 
     if ($env:DWI_WINDOWS_PACKAGE -eq 'true') {
         $assetZip = Join-Path $scratch 'modernbert-v13.zip'
@@ -109,6 +111,11 @@ try {
         $hash = (Get-FileHash $vsix).Hash.ToLowerInvariant()
         "$hash  dwi-nov-win32-x64.vsix" | Set-Content (Join-Path $report 'vsix.sha256')
         Write-Host "Windows VSIX SHA-256 $hash"
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $installed = Join-Path $scratch 'unpacked-vsix'
+        [IO.Compression.ZipFile]::ExtractToDirectory($vsix, $installed)
+        & node scripts/ci-windows-inference.cjs (Join-Path $installed 'extension') $report
+        if ($LASTEXITCODE -ne 0) { throw 'Packaged native inference failed.' }
     }
 }
 finally {
