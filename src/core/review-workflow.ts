@@ -300,8 +300,8 @@ export class ReviewWorkflow {
 		return Boolean(projectText(this.draft.text, this.batch.issues).text.trim());
 	}
 
-	private checkText(mode: 'entry' | 'review' = 'review', delay = 0): CommandResult {
-		if (mode === 'review' && this.stage.phase !== 'ready') {
+	private checkText(mode: 'entry' | 'submit' | 'review' = 'review', delay = 0): CommandResult {
+		if (mode !== 'entry' && this.stage.phase !== 'ready') {
 			this.stopEffect();
 			this.stage = { phase: 'ready' };
 		}
@@ -327,6 +327,10 @@ export class ReviewWorkflow {
 					} else {
 						this.draft.inTextReview = true;
 						this.batch = { status: 'ready', issues };
+						if (mode === 'submit' && !issues.length && this.stage.phase === 'ready') {
+							this.startRewrite(this.stage, draft, [], true);
+							return;
+						}
 					}
 				} else {
 					this.batch = { status: 'needs-text', issues: [] };
@@ -518,7 +522,7 @@ export class ReviewWorkflow {
 			const revision = this.draft.revision;
 			this.lint = { revision, text, controller: new AbortController(), result: preview.lint.result.then(result => ({ ...result, revision })) };
 		}
-		return this.checkText();
+		return this.checkText('submit');
 	}
 
 	private draftChanged(notice?: string): CommandResult {
@@ -713,7 +717,7 @@ export class ReviewWorkflow {
 			case 'start-review':
 				if (this.batch || !this.canNext()) return blocked;
 				this.input = draft.text;
-				return this.checkText();
+				return this.checkText('submit');
 			case 'use-reviewed-wording': case 'rewrite-reviewed': {
 				if (!this.batch && message.type === 'use-reviewed-wording') {
 					if (stage.phase !== 'ready' && stage.phase !== 'harper-reviewed') return blocked;
@@ -729,7 +733,8 @@ export class ReviewWorkflow {
 				return this.batch ? this.finishText() : this.checkText();
 			case 'retry-text-review':
 				if (this.entryStatus === 'failed') return this.checkText('entry');
-				return this.batch?.status === 'failed' ? this.checkText() : blocked;
+				if (this.batch?.status !== 'failed') return blocked;
+				return this.checkText(this.input !== undefined && !draft.inTextReview ? 'submit' : 'review');
 			case 'replacement-clipped':
 				if (!index(message.start) || !index(message.end)) return invalid;
 				if (this.stage.phase !== 'ready' || this.batch?.status !== 'ready' ||
@@ -858,7 +863,8 @@ export class ReviewWorkflow {
 
 	private startEffect(job: ActiveJob, handoff: HarperHandoff, useReviewed = false): CommandResult {
 		this.stage = job;
-		this.commit();
+		// Keeping reviewed wording creates a proposal synchronously, with no model job to show.
+		if (!useReviewed) this.commit();
 		if (this.stage === job) void this.runEffect(job, handoff, useReviewed);
 		return accepted;
 	}

@@ -700,7 +700,10 @@
 			return send(snapshot.batch?.status === 'failed' ? 'retry-text-review' : 'use-reviewed-wording');
 		}
 		if (!revisitingInput()) return send('start-review');
-		if (!editingInput()) return selectStep(2);
+		if (!editingInput()) {
+			const clean = snapshot.batch?.status === 'ready' && snapshot.batch.issues.length === 0;
+			return selectStep(clean && snapshot.rewrite ? 3 : 2);
+		}
 		archiveRequest = {version: snapshot.version, text: stagedInput.value, key: inputVersions[viewedBranch].key, previewId: inputCheck.id};
 		archiveDialog.showModal();
 	}

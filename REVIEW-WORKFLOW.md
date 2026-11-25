@@ -42,11 +42,11 @@ A session starts in `draft` with empty text. The observable phase is the Markov 
 | Current phase | Event and guard | Next phase or result |
 | --- | --- | --- |
 | `draft` | Entry minimums met | Run the entry check. Keep one editor visible. Editing supersedes the old result. A failed check allows retry. |
-| `draft` | Sidebar **Next** sends `start-review` after the entry check passes | Show step 2 with the reviewed source, including clean input. |
+| `draft` | Sidebar **Next** sends `start-review` after the entry check passes | Open Step 3 with the exact input if the review finds no issues. Otherwise show Step 2. Step 2 remains available from its step number. |
 | `text-review` | `edit`, `choose` or `validate` | Recheck the current revision. Show editable original spans and their replacement choices in one editor. A failed check allows `retry-text-review`. |
 | `text-review` | Sidebar **Next** sends `use-reviewed-wording` after the review gate passes | Open Step 3 with the exact reviewed wording. Keep the marked-up review available through history. |
 | Any reached step | Select an available step number | Change the view and keyboard focus while retaining the active draft. |
-| Revisited input | **Next** on changed, eligible text followed by **Archive and continue** | Save the active timeline and reached steps in History. Begin step 2 on the new draft. |
+| Revisited input | **Next** on changed, eligible text followed by **Archive and continue** | Save the active timeline and reached steps in History. Review the new draft and open Step 3 if there are no issues. |
 | `text-review` | Worker `next` with a checked, nonblank output and zero unresolved ranges | Apply the projected text as one history step and move to `ready`. |
 | `draft` | `review` with nonblank text | Markov selects `review` or `ready` |
 | `review` | `correct` targets an unresolved start and changes its text | Apply the exact edit and take the new Markov decision |
