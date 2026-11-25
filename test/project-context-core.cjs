@@ -1,0 +1,246 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { isProjectValue, isPromptValue } = require('../out/project-context/contracts');
+const { ProjectContextError, ProjectContextService } = require('../out/project-context/service');
+
+class MemoryStore {
+  records = new Map();
+
+  key(key) {
+    return `${key.kind}:${key.projectId}:${key.promptId || ''}`;
+  }
+
+  async read(key) {
+    const record = this.records.get(this.key(key));
+    return record && structuredClone(record);
+  }
+
+  async list(kind, projectId) {
+    return [...this.records.values()]
+      .filter(record => record.key.kind === kind && (!projectId || record.key.projectId === projectId))
+      .map(({ key, revision, summary }) => ({
+        key: structuredClone(key),
+        revision,
+        summary: structuredClone(summary),
+      }));
+  }
+
+  async write(key, expectedRevision, next) {
+    const id = this.key(key);
+    const old = this.records.get(id);
+    if ((expectedRevision === null && old) ||
+        (expectedRevision !== null && old?.revision !== expectedRevision)) {
+      return { kind: 'conflict', current: old && structuredClone(old) };
+    }
+
+    const record = {
+      key: structuredClone(key),
+      revision: (old?.revision || 0) + 1,
+      summary: structuredClone(next.summary),
+      value: structuredClone(next.value),
+    };
+    this.records.set(id, record);
+    return { kind: 'saved', record: structuredClone(record) };
+  }
+}
+
+(async () => {
+  let tick = 0;
+  let id = 0;
+  const store = new MemoryStore();
+  const validatedSources = [];
+  const host = {
+    checkout: {
+      checkoutKey: 'checkout-a',
+      rootLabel: 'Repo A',
+      rootLocator: 'opaque:a',
+      fingerprint: 'f1',
+    },
+    promptId: () => `prompt-${++id}`,
+    now: () => new Date(1700000000000 + tick++ * 1000).toISOString(),
+    validateContextSource: source => {
+      validatedSources.push(source.reference);
+      return source.reference !== 'invalid-source';
+    },
+  };
+  const firstWindow = new ProjectContextService(store, host);
+  const secondWindow = new ProjectContextService(store, host);
+
+  const [firstProject, secondProject] = await Promise.all([
+    firstWindow.initialize(),
+    secondWindow.initialize(),
+  ]);
+  assert.equal(firstProject.key.projectId, secondProject.key.projectId);
+  assert.equal((await firstWindow.listProjects()).length, 1);
+  const projectId = firstProject.key.projectId;
+
+  const resolved = await firstWindow.prepareScope({
+    candidates: [
+      {
+        projectId,
+        location: '/work',
+        active: true,
+        containsActiveResource: true,
+        depth: 1,
+      },
+      {
+        projectId: 'nested',
+        location: '/work/sub',
+        active: true,
+        containsActiveResource: true,
+        depth: 2,
+      },
+      {
+        projectId: 'sibling',
+        location: '/work-other',
+        active: true,
+        containsActiveResource: false,
+        depth: 1,
+      },
+    ],
+    activeResource: '/work-other/file.ts',
+  });
+  assert.equal(resolved.projectId, 'nested');
+  assert.equal(resolved.reason, 'deepest-active');
+
+  const windowsResolved = await firstWindow.prepareScope({
+    candidates: [
+      {
+        projectId: 'win-parent',
+        location: 'C:\\Work',
+        active: true,
+        containsActiveResource: true,
+        depth: 1,
+        hostToken: 'preserved metadata',
+      },
+      {
+        projectId: 'win-sibling',
+        location: 'C:\\Work-old',
+        active: true,
+        containsActiveResource: false,
+        depth: 1,
+      },
+    ],
+    activeResource: 'C:\\Work-old\\file.ts',
+  });
+  assert.equal(windowsResolved.projectId, 'win-parent');
+
+  const explicit = await firstWindow.prepareScope({
+    candidates: [{ projectId, location: '/ignored', active: false }],
+    explicitProjectId: projectId,
+  });
+  assert.equal(explicit.projectId, projectId);
+  assert.equal((await firstWindow.prepareScope({
+    candidates: [
+      { projectId: 'one', location: '/a', active: true },
+      { projectId: 'two', location: '/b', active: true },
+    ],
+  })).kind, 'ambiguous');
+
+  const reviewed = {
+    consentedAt: host.now(),
+    basisFingerprint: 'f1',
+    sources: [{
+      reference: 'doc#1',
+      excerpt: 'vetted excerpt',
+      capturedAt: host.now(),
+      fingerprint: 'f1',
+    }],
+  };
+  await assert.rejects(
+    () => firstWindow.approveContext(projectId, reviewed, 'f2'),
+    ProjectContextError,
+  );
+  await assert.rejects(
+    () => firstWindow.approveContext(projectId, {
+      ...reviewed,
+      sources: [{ ...reviewed.sources[0], reference: 'invalid-source' }],
+    }, 'f1'),
+    /runtime validation/,
+  );
+  assert.equal((await firstWindow.readProject(projectId)).revision, 1);
+  const approved = await firstWindow.approveContext(projectId, reviewed, 'f1', 1);
+  assert.deepEqual(validatedSources, ['invalid-source', 'doc#1']);
+  assert.equal(firstWindow.contextFreshness(approved, 'f1'), 'fresh');
+  assert.equal(firstWindow.contextFreshness(approved, 'f2'), 'stale');
+  await assert.rejects(
+    () => secondWindow.approveContext(projectId, reviewed, 'f1', 1),
+    /Concurrent update conflict/,
+  );
+
+  const firstPrompt = await firstWindow.createPrompt(projectId, 'Prompt one', { state: 1 });
+  const secondPrompt = await firstWindow.createPrompt(projectId, 'Prompt two');
+  assert.equal((await firstWindow.listRecents(projectId)).length, 2);
+  await firstWindow.touchPrompt(projectId, firstPrompt.key.promptId);
+  await firstWindow.archivePrompt(projectId, secondPrompt.key.promptId);
+  assert.deepEqual(
+    (await firstWindow.listRecents(projectId)).map(record => record.key.promptId),
+    [firstPrompt.key.promptId],
+  );
+  await firstWindow.restorePrompt(projectId, secondPrompt.key.promptId);
+  await firstWindow.hideRecent(projectId, secondPrompt.key.promptId);
+  assert.equal(
+    (await firstWindow.listRecents(projectId))
+      .some(record => record.key.promptId === secondPrompt.key.promptId),
+    false,
+  );
+  assert.deepEqual(
+    (await firstWindow.readPrompt(projectId, firstPrompt.key.promptId)).value.checkpoint,
+    { state: 1 },
+  );
+
+  const staleEditorRevision = (await firstWindow.readPrompt(projectId, firstPrompt.key.promptId)).revision;
+  const newerEdit = await firstWindow.savePrompt(
+    projectId,
+    firstPrompt.key.promptId,
+    { state: 2 },
+    'Prompt one',
+    staleEditorRevision,
+  );
+  assert.equal(newerEdit.revision, staleEditorRevision + 1);
+  await assert.rejects(
+    () => secondWindow.savePrompt(
+      projectId,
+      firstPrompt.key.promptId,
+      { state: 3 },
+      'Stale title',
+      staleEditorRevision,
+    ),
+    /Concurrent update conflict/,
+  );
+  const afterStaleEdit = await firstWindow.readPrompt(projectId, firstPrompt.key.promptId);
+  assert.deepEqual(afterStaleEdit.value.checkpoint, { state: 2 });
+  assert.equal(afterStaleEdit.summary.title, 'Prompt one');
+
+  const otherId = 'project-other';
+  assert.equal((await firstWindow.listRecents(otherId)).length, 0);
+  await assert.rejects(() => firstWindow.createPrompt(otherId, 'isolated'), ProjectContextError);
+
+  const recoveredProject = structuredClone(await firstWindow.readProject(projectId));
+  recoveredProject.recovered = true;
+  store.records.set(store.key(recoveredProject.key), recoveredProject);
+  assert.equal((await firstWindow.readProject(projectId)).key.projectId, projectId);
+  await assert.rejects(() => firstWindow.saveDraftSetup(projectId, {}), /read-only/);
+
+  const recoveredPrompt = structuredClone(await firstWindow.readPrompt(projectId, firstPrompt.key.promptId));
+  recoveredPrompt.recovered = true;
+  store.records.set(store.key(recoveredPrompt.key), recoveredPrompt);
+  assert.equal((await firstWindow.readPrompt(projectId, firstPrompt.key.promptId)).key.promptId,
+    firstPrompt.key.promptId);
+  await assert.rejects(
+    () => firstWindow.savePrompt(
+      projectId,
+      firstPrompt.key.promptId,
+      {},
+      undefined,
+      recoveredPrompt.revision,
+    ),
+    /read-only/,
+  );
+
+  console.log('project-context core checks passed');
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

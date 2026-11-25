@@ -16,10 +16,14 @@ suite('Dwi Nov extension', () => {
 			['dwiNov'],
 		);
 		assert.ok(extension.packageJSON.contributes.views.dwiNov.some((view: {id: string}) => view.id === 'dwi.projectContext'));
+		assert.ok(extension.packageJSON.contributes.views.dwiNov.find((view: {id: string}) => view.id === 'dwi.projectContext')?.type !== 'webview', 'Project Context uses native VS Code views');
 
 		const commands = await vscode.commands.getCommands(true);
 		assert.ok(commands.includes('dwiNov.open'), 'Open command should be registered');
 		assert.ok(commands.includes('dwiNov.contextSources'), 'Context Sources should be registered');
+		for (const command of ['dwi.projectContext.initialize', 'dwi.projectContext.new', 'dwi.projectContext.open', 'dwi.projectContext.complete', 'dwi.projectContext.archive', 'dwi.projectContext.restore', 'dwi.projectContext.reviewContext']) {
+			assert.ok(commands.includes(command), `${command} should be registered`);
+		}
 
 		await vscode.commands.executeCommand('dwiNov.open');
 		await vscode.commands.executeCommand('workbench.view.extension.dwiNov');
@@ -63,5 +67,43 @@ suite('Dwi Nov extension', () => {
 			assert.equal(input.approval.kind, 'proposal');
 			assert.deepEqual(input.changes, [{rangeOffset: 6, rangeLength: 0, text: ' '}]);
 		} finally { api.dispatch({...stamp(), type: 'restore'}); }
+	});
+
+	test('persists, reopens, archives and restores a project prompt through the native host', async function () {
+		type Api = ReturnType<typeof import('../extension').activate>;
+		const extension = vscode.extensions.getExtension<Api>('dwi-nov.dwi-nov')!;
+		const api = await extension.activate();
+		const views = api.projectContext;
+		assert.ok(views, 'production activation registers Project Context');
+		const root = vscode.workspace.workspaceFolders![0];
+		const projectId = await views.initializeRoot(root.uri, 'Extension host fixture');
+		assert.ok(projectId);
+		const children = await views.getChildren();
+		assert.ok(children.some(node => node.label === 'Extension host fixture'), 'active project header is visible at the tree root');
+		assert.ok(children.some(node => node.label === 'New prompt'), 'active project actions are visible at the tree root');
+		const created = await api.createProjectPrompt(projectId, 'Durable checkpoint');
+		assert.ok(created);
+		const promptId = created.promptId;
+		await vscode.commands.executeCommand('dwi.projectContext.open', {projectId, promptId});
+		const text = 'A durable prompt checkpoint for the extension host.';
+		let snapshot = api.getSnapshot();
+		assert.equal(api.dispatch({type: 'edit', text, version: snapshot.version, revision: snapshot.revision}).status, 'accepted', 'edit dispatch is accepted');
+		assert.equal(api.getSnapshot().text, text, 'live prompt contains the edit');
+		const deadline = Date.now() + 5_000;
+		let stored = await views.readPrompt(projectId, promptId);
+		while (stored?.value && (stored.value as {checkpoint?: {current?: {current?: {text?: string}}}}).checkpoint?.current?.current?.text !== text && Date.now() < deadline) {
+			await new Promise(resolve => setTimeout(resolve, 50));
+			stored = await views.readPrompt(projectId, promptId);
+		}
+		assert.equal((stored?.value as {checkpoint?: {current?: {current?: {text?: string}}}} | undefined)?.checkpoint?.current?.current?.text, text, 'saved checkpoint contains the edited prompt');
+		await vscode.commands.executeCommand('dwiNov.scratch');
+		assert.equal(api.getSnapshot().text, '');
+		await vscode.commands.executeCommand('dwi.projectContext.archive', {projectId, promptId});
+		await vscode.commands.executeCommand('dwi.projectContext.restore', {projectId, promptId});
+		await vscode.commands.executeCommand('dwi.projectContext.open', {projectId, promptId});
+		snapshot = api.getSnapshot();
+		assert.equal(snapshot.text, text);
+		stored = await views.readPrompt(projectId, promptId);
+		assert.equal((stored?.value as {checkpoint?: {current?: {current?: {text?: string}}}} | undefined)?.checkpoint?.current?.current?.text, text, 'restored checkpoint retains the edited prompt');
 	});
 });

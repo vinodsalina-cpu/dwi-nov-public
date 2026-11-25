@@ -6,7 +6,7 @@ export type MarkovRun = Readonly<{ text: string; options: MarkovOptions; cached:
 	findings: readonly MarkovFinding[]; flags: readonly MarkovWord[] }>;
 type MarkovObserver = (run: MarkovRun) => void;
 type Approval = Readonly<{ id: number; word: TextSpan & { text: string; score?: number }; advisory?: true; scope: 'term' | 'occurrence'; reason?: string }>;
-type DraftSnapshot = Readonly<{ text: string; approvals: readonly Approval[]; choices: readonly Choice[];
+export type DraftSnapshot = Readonly<{ text: string; approvals: readonly Approval[]; choices: readonly Choice[];
 	repeatedWords: readonly TextSpan[]; inTextReview: boolean; reviewed: boolean }>;
 export type DraftTimeline = Readonly<{ current: DraftSnapshot; past: DraftSnapshot[]; future: DraftSnapshot[] }>;
 export type TextChange = Readonly<{ rangeOffset: number; rangeLength: number; text: string }>;
@@ -170,7 +170,7 @@ export class RequestReview {
 	private detected?: { words: readonly MarkovWord[]; findings: readonly MarkovFinding[] };
 
 	private readonly options: MarkovOptions;
-	private readonly initial: DraftSnapshot;
+	private initial: DraftSnapshot;
 	private past: DraftSnapshot[] = [];
 	private future: DraftSnapshot[] = [];
 
@@ -217,13 +217,22 @@ export class RequestReview {
 		return { current: this.snapshot(), past: this.past.slice(), future: this.future.slice() };
 	}
 
-	resume(timeline: DraftTimeline): void {
-		this.past = timeline.past.slice();
-		this.future = timeline.future.slice();
-		this.load(timeline.current);
+	checkpointInitial(): DraftSnapshot { return this.initial; }
+
+	reset(initial: DraftSnapshot): void {
+		this.initial = initial;
+		this.past = [];
+		this.future = [];
+		this.load(initial, false);
 	}
 
-	private load(snapshot: DraftSnapshot): void {
+	resume(timeline: DraftTimeline, recompute = true): void {
+		this.past = timeline.past.slice();
+		this.future = timeline.future.slice();
+		this.load(timeline.current, recompute);
+	}
+
+	private load(snapshot: DraftSnapshot, recompute = true): void {
 		this.currentText = snapshot.text;
 		this.kept = snapshot.approvals;
 		this.selected = snapshot.choices;
@@ -233,7 +242,7 @@ export class RequestReview {
 		this.detected = undefined;
 		this.unresolved = [];
 		this.currentState = 'editor';
-		if (snapshot.reviewed) this.submit();
+		if (snapshot.reviewed && recompute) this.submit();
 	}
 
 	actionList(side: HistorySide) { return listActions(this.timeline(), side, actionLabel); }

@@ -7,90 +7,194 @@ import { ReviewLogs } from './core/review-logs';
 import { ReviewEditor, type PanelPage } from './review-editor';
 import { openContextSources } from './context-source-menu';
 import { readPanelSettings, searchableSettings, settingsGroups, settingsSections, type SettingKey } from './review-settings';
+import type { ProjectContextViews } from './project-context/vscode-views';
+import { isPromptValue } from './project-context/contracts';
 
-let archive: ReviewLogs | undefined;
+type PromptBinding = { projectId: string; promptId: string; revision: number };
+type PersistedBinding = { projectId: string; promptId: string };
+const BINDING_KEY = 'dwi.projectContext.activePrompt';
 let model: ModernBertWorker | undefined;
-let projectContext: { dispose(): Promise<void> } | undefined;
+let projectContext: vscode.Disposable | undefined;
+let closeReview: (() => Promise<void>) | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
-	const { registerProjectContext } = require('./project-context/provider.cjs') as {
-		registerProjectContext(context: vscode.ExtensionContext): { dispose(): Promise<void> };
-	};
-	projectContext = registerProjectContext(context);
 	const bundle = join(context.extensionUri.fsPath, 'out', 'modernbert');
 	const worker = model = new ModernBertWorker({node: process.execPath, workingDirectory: bundle,
 		script: join(context.extensionUri.fsPath, 'out', 'core', 'modernbert', 'worker.js')});
 	return activateReview(context, {...localServices, rewrite: worker.rewrite,
-		mapPrompt: (wording, signal, id) => mapWithModernBert(worker, wording, signal, id)});
+		mapPrompt: (wording, signal, id) => mapWithModernBert(worker, wording, signal, id)}, {headless: false, projectContext: true});
 }
 
-export function activateReview(context: vscode.ExtensionContext, services: ReviewServices) {
+export function activateReview(context: vscode.ExtensionContext, services: ReviewServices, options: {headless?: boolean; projectContext?: boolean} = {}) {
+	const projectViews = options.projectContext ? new (require('./project-context/vscode-views') as typeof import('./project-context/vscode-views')).ProjectContextViews(context) : undefined;
+	projectContext = projectViews;
 	const configuration = () => vscode.workspace.getConfiguration('dwiNov');
 	let prefs = readPanelSettings(configuration());
-	const logs = new ReviewLogs(context.globalStorageUri.fsPath, () => prefs.source === 'markov',
-		message => { void vscode.window.showWarningMessage(message); });
-	archive = logs;
+	const logs = new ReviewLogs(context.globalStorageUri.fsPath, () => prefs.source === 'markov', message => { void vscode.window.showWarningMessage(message); });
 	const workflow = new ReviewWorkflow(services, logs.capture);
-	const editor = new ReviewEditor(context.extensionUri, workflow, {
-		logs, settings: () => prefs,
-		async update(key, value) {
-			await configuration().update(key, value, vscode.ConfigurationTarget.Global);
-		},
-		openSettings: async () => {
-			await vscode.commands.executeCommand('setContext', 'dwiNov.settingsTree', true);
-			await vscode.commands.executeCommand('dwiNov.settings.focus');
-		},
-		openProjectContext: async () => {
-			await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', true);
-			await vscode.commands.executeCommand('dwi.projectContext.focus');
+	let promptBinding: PromptBinding | undefined;
+	let hydrating = false, actionGeneration = 0, lastSaved = '';
+	let saveTimer: NodeJS.Timeout | undefined, saveTail: Promise<void> = Promise.resolve(), closing: Promise<void> | undefined;
+	let queuedSave: string | undefined;
+	let pendingSave: Promise<void> | undefined;
+	const safe = async <T,>(label: string, operation: () => Promise<T>): Promise<T | undefined> => {
+		try { return await operation(); } catch (error) { await vscode.window.showErrorMessage(`${label}: ${String(error)}`); return undefined; }
+	};
+	const changed = () => { if (!hydrating && promptBinding) { clearTimeout(saveTimer); saveTimer = setTimeout(() => { void safe('Could not save prompt', saveNow); }, 500); } };
+	const saveNow = async () => {
+		if (!promptBinding) return;
+		const binding = promptBinding, checkpoint = workflow.exportCheckpoint(), serialized = JSON.stringify(checkpoint);
+		if (serialized === lastSaved) return;
+		if (serialized === queuedSave) return pendingSave;
+		queuedSave = serialized;
+		const task = saveTail.then(async () => {
+			if (promptBinding?.projectId !== binding.projectId || promptBinding.promptId !== binding.promptId) return;
+			const saved = await projectViews!.savePrompt(binding.projectId, binding.promptId, checkpoint, binding.revision);
+			if (promptBinding?.projectId === binding.projectId && promptBinding.promptId === binding.promptId && promptBinding.revision === binding.revision) promptBinding.revision = saved.revision;
+			lastSaved = serialized;
+		});
+		saveTail = task.catch(() => undefined);
+		pendingSave = task;
+		try { await task; } finally { if (queuedSave === serialized) { queuedSave = undefined; pendingSave = undefined; } }
+	};
+	const flushPrompt = async () => { clearTimeout(saveTimer); saveTimer = undefined; await saveTail; if (promptBinding) await saveNow(); };
+	const flushOrResolveConflict = async (): Promise<'ready' | 'stay' | 'scratch'> => {
+		try { await flushPrompt(); return 'ready'; } catch (error) {
+			const choice = await vscode.window.showErrorMessage(`This prompt changed elsewhere. Your current text is still available.`, 'Keep Editing', 'Copy to Scratch', 'Save as New Project Prompt');
+			if (choice === 'Keep Editing' || !choice) return 'stay';
+			if (choice === 'Copy to Scratch') { workflow.cancel(); await persistBinding(); lastSaved = ''; return 'scratch'; }
+			if (choice === 'Save as New Project Prompt' && promptBinding && projectViews) {
+				const title = await vscode.window.showInputBox({prompt: 'Title for the new project prompt'});
+				if (!title?.trim()) return 'stay';
+				const checkpoint = workflow.exportCheckpoint();
+				const created = await createProjectPrompt(promptBinding.projectId, title.trim(), checkpoint);
+				await persistBinding(created); lastSaved = JSON.stringify(checkpoint); return 'ready';
+			}
+			return 'stay';
 		}
-	});
+	};
+	const persistBinding = async (binding?: PromptBinding) => {
+		promptBinding = binding;
+		const value: PersistedBinding | undefined = binding && {projectId: binding.projectId, promptId: binding.promptId};
+		await context.workspaceState.update(BINDING_KEY, value);
+	};
+	const workflowSubscription = workflow.subscribe(changed);
 	const openPage = async (page: PanelPage, key?: SettingKey) => {
 		editor.showPage(page, {key});
 		await vscode.commands.executeCommand('setContext', 'dwiNov.settingsTree', false);
 		await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', false);
-		await vscode.commands.executeCommand('dwiNov.home.focus');
-		editor.resumePanel();
+		await vscode.commands.executeCommand('dwiNov.home.focus'); editor.resumePanel();
 	};
-	context.subscriptions.push(
-		editor,
-		{ dispose: () => workflow.cancel() },
-		vscode.workspace.onDidChangeConfiguration(event => {
-			if (event.affectsConfiguration('dwiNov')) {
-				prefs = readPanelSettings(configuration());
-				editor.refreshSettings();
-			}
-		}),
+	const editor = new ReviewEditor(context.extensionUri, workflow, {
+		logs, settings: () => prefs,
+		async update(key, value) { await configuration().update(key, value, vscode.ConfigurationTarget.Global); },
+		openSettings: async () => { await vscode.commands.executeCommand('setContext', 'dwiNov.settingsTree', true); await vscode.commands.executeCommand('dwiNov.settings.focus'); },
+		openProjectContext: async () => { await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', true); await vscode.commands.executeCommand('dwi.projectContext.focus'); }
+	});
+	const openBoundPrompt = async (projectId: string, promptId: string, expectedGeneration: number) => {
+		if (!projectViews || expectedGeneration !== actionGeneration || !await projectViews.verifyOwningProject(projectId) || expectedGeneration !== actionGeneration) return;
+		const record = await projectViews.readPrompt(projectId, promptId);
+		if (expectedGeneration !== actionGeneration || !record || !isPromptValue(record.value)) return;
+		// Touch before binding so payload and revision always come from one authoritative read.
+		const selected = record.recovered ? record : await projectViews.touchPrompt(projectId, promptId);
+		if (expectedGeneration !== actionGeneration || !selected || !isPromptValue(selected.value)) return;
+		const checkpoint = selected.value.checkpoint ?? null;
+		hydrating = true;
+		if (checkpoint !== null && !workflow.restoreCheckpoint(checkpoint)) { hydrating = false; throw new Error('Saved prompt is invalid; the current review was kept.'); }
+		if (checkpoint === null) workflow.restoreCheckpoint(null);
+		await persistBinding({projectId, promptId, revision: selected.revision});
+		lastSaved = JSON.stringify(checkpoint); hydrating = false;
+		await openPage('draft');
+	};
+	const createProjectPrompt = async (projectId: string, title: string, checkpoint?: unknown) => {
+		if (!projectViews) throw new Error('Project Context is not active.');
+		const record = await projectViews.createPrompt(projectId, title, checkpoint);
+		if (record.key.kind !== 'prompt') throw new Error('Created record is not a prompt.');
+		return {projectId, promptId: record.key.promptId, revision: record.revision};
+	};
+	const reconcile = async () => { if (projectViews) await projectViews.refresh(); };
+	const subscriptions: vscode.Disposable[] = [editor,
+		{dispose: () => { clearTimeout(saveTimer); workflowSubscription(); workflow.cancel(); }},
+		vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('dwiNov')) { prefs = readPanelSettings(configuration()); editor.refreshSettings(); } }),
 		vscode.window.registerWebviewViewProvider('dwiNov.home', editor, {webviewOptions: {retainContextWhenHidden: true}}),
 		vscode.window.registerTreeDataProvider('dwiNov.settings', {
 			getChildren: (node?: string) => node ? settingsSections.filter(section => section.group === node).map(section => section.name) : settingsGroups,
-			getTreeItem(node: string) {
-				const parent = settingsGroups.some(group => group === node);
-				const item = new vscode.TreeItem(node, parent ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
-				item.id = 'settings.' + node;
-				if (!parent) item.command = {command: 'dwiNov.settingPage', title: node, arguments: [node]};
-				return item;
-			}
+			getTreeItem(node: string) { const parent = settingsGroups.some(group => group === node); const item = new vscode.TreeItem(node, parent ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None); item.id = 'settings.' + node; if (!parent) item.command = {command: 'dwiNov.settingPage', title: node, arguments: [node]}; return item; }
 		}),
-		vscode.commands.registerCommand('dwiNov.settingPage', async (node: unknown) => {
-			const section = settingsSections.find(item => item.name === node);
-			if (section) await openPage(section.page);
-		}),
-		vscode.commands.registerCommand('dwiNov.returnToDraft', () => openPage('draft')),
+		vscode.commands.registerCommand('dwiNov.settingPage', async (node: unknown) => { const section = settingsSections.find(item => item.name === node); if (section) await openPage(section.page); }),
+		vscode.commands.registerCommand('dwiNov.returnToDraft', async () => { ++actionGeneration; await safe('Could not return to draft', async () => { await openPage('draft'); }); }),
+		vscode.commands.registerCommand('dwiNov.scratch', async () => { ++actionGeneration; await safe('Could not switch to Scratch', async () => { const result = await flushOrResolveConflict(); if (result === 'stay') return; if (result === 'scratch') { await openPage('draft'); return; } workflow.cancel(); hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; await persistBinding(); lastSaved = ''; await openPage('draft'); }); }),
 		vscode.commands.registerCommand('dwiNov.contextSources', () => openContextSources(workflow)),
-		vscode.commands.registerCommand('dwiNov.searchSettings', async () => {
-			const selection = await vscode.window.showQuickPick(searchableSettings, {placeHolder: 'Filter settings by key or path', matchOnDescription: true});
-			if (selection) await openPage(selection.page, selection.key);
-		}),
-		vscode.commands.registerCommand('dwiNov.open', () => openPage('draft')),
+		vscode.commands.registerCommand('dwiNov.searchSettings', async () => { const selection = await vscode.window.showQuickPick(searchableSettings, {placeHolder: 'Filter settings by key or path', matchOnDescription: true}); if (selection) await openPage(selection.page, selection.key); }),
+		vscode.commands.registerCommand('dwiNov.open', async () => { ++actionGeneration; await safe('Could not open Dwi Nov', async () => { await openPage('draft'); }); }),
+	];
+	if (projectViews) subscriptions.push(
+		vscode.workspace.onDidChangeWorkspaceFolders(() => { const gen = ++actionGeneration; void safe('Could not reconcile project context', async () => { await reconcile(); if (promptBinding && !await projectViews.verifyOwningProject(promptBinding.projectId) && gen === actionGeneration) { const result = await flushOrResolveConflict(); workflow.cancel(); await persistBinding(); if (result !== 'scratch') { hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; } } }); }),
+		vscode.workspace.onDidGrantWorkspaceTrust(() => { void reconcile(); }),
+		vscode.window.onDidChangeActiveTextEditor(() => { void reconcile(); }),
+		vscode.window.registerTreeDataProvider('dwi.projectContext', projectViews),
+		vscode.commands.registerCommand('dwi.projectContext.initialize', () => safe('Could not initialize project', async () => { const id = await projectViews.initialize(); if (id) { await context.workspaceState.update('dwi.projectContext.activeProject', id); await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', true); } return id; })),
+		vscode.commands.registerCommand('dwi.projectContext.new', () => safe('Could not create prompt', async () => {
+			const generation = ++actionGeneration; if (promptBinding && await flushOrResolveConflict() !== 'ready') return;
+			const projectId = await projectViews.getActiveProjectId(); if (!projectId || generation !== actionGeneration || !await projectViews.verifyOwningProject(projectId)) return;
+			const title = await vscode.window.showInputBox({prompt: 'Prompt title', validateInput: value => value.trim() ? undefined : 'Enter a title'}); if (!title?.trim() || generation !== actionGeneration) return;
+			const value = await createProjectPrompt(projectId, title.trim()); if (generation !== actionGeneration) return;
+			await persistBinding(value); lastSaved = ''; hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; await openPage('draft');
+		})),
+		vscode.commands.registerCommand('dwi.projectContext.open', (node?: {projectId?: string; promptId?: string}) => safe('Could not open prompt', async () => {
+			const generation = ++actionGeneration; if (promptBinding && await flushOrResolveConflict() !== 'ready') return;
+			const projectId = node?.projectId ?? await projectViews.getActiveProjectId(); if (!projectId || generation !== actionGeneration || !await projectViews.verifyOwningProject(projectId)) return;
+			const choices = (await projectViews.listPrompts(projectId)).filter(item => item.key.kind === 'prompt').map(item => ({label: item.summary.title, description: item.summary.updatedAt, id: item.key.kind === 'prompt' ? item.key.promptId : ''}));
+			if (generation !== actionGeneration) return;
+			const promptId = node?.promptId ?? (await vscode.window.showQuickPick(choices))?.id; if (!promptId || generation !== actionGeneration) return;
+			await openBoundPrompt(projectId, promptId, generation);
+		})),
+		...(['complete', 'archive', 'restore'] as const).map(action => vscode.commands.registerCommand(`dwi.projectContext.${action}`, (node: {projectId?: string; promptId?: string}) => safe(`Could not ${action} prompt`, async () => {
+			if (!node?.projectId || !node.promptId) return;
+			const active = promptBinding?.projectId === node.projectId && promptBinding.promptId === node.promptId;
+			if (active && await flushOrResolveConflict() !== 'ready') return;
+			let updated;
+			if (action === 'complete') updated = await projectViews.markComplete(node.projectId, node.promptId);
+			else if (action === 'archive') updated = await projectViews.archivePrompt(node.projectId, node.promptId);
+			else updated = await projectViews.restorePrompt(node.projectId, node.promptId);
+			if (active && action === 'archive') { ++actionGeneration; workflow.cancel(); await persistBinding(); hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; lastSaved = ''; await openPage('draft'); }
+			else if (active && updated) promptBinding!.revision = updated.revision;
+		}))),
+		vscode.commands.registerCommand('dwi.projectContext.select', (node?: {projectId?: string}) => safe('Could not select project', async () => {
+			const generation = ++actionGeneration; if (promptBinding && await flushOrResolveConflict() !== 'ready') return;
+			const projectId = await projectViews.selectProject(node?.projectId); if (!projectId || generation !== actionGeneration) return;
+			await context.workspaceState.update('dwi.projectContext.activeProject', projectId);
+			if (promptBinding && promptBinding.projectId !== projectId) { workflow.cancel(); await persistBinding(); hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; lastSaved = ''; await openPage('draft'); }
+			await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', true); return projectId;
+		})),
+		vscode.commands.registerCommand('dwi.projectContext.reviewContext', () => safe('Could not review project context', async () => projectViews.reviewContext())),
+		vscode.commands.registerCommand('dwi.projectContext.hideRecent', (node?: {projectId?: string; promptId?: string}) => node?.projectId ? safe('Could not hide recent prompt', async () => projectViews.hideRecent(node.projectId!, node.promptId)) : undefined),
+		vscode.commands.registerCommand('dwi.projectContext.attachApprovedSources', () => safe('Could not attach project context', async () => { const binding = promptBinding; if (!binding) return; const sources = await projectViews.attachApprovedSources(binding.projectId); const prior = workflow.contextSources; workflow.setContextSources(workflow.branchId, prior, [...sources]); }))
 	);
+	context.subscriptions.push(...subscriptions);
+	const disposeReview = async () => { if (closing) return closing; closing = (async () => { await flushPrompt().catch(error => safe('Could not save prompt before closing', async () => { throw error; })); workflowSubscription(); await logs.close(); })(); return closing; };
+	closeReview = disposeReview;
+	if (projectViews) {
+		// Keep the native Home view selected on activation; restore a saved prompt only after scope is ready.
+		void safe('Could not restore active prompt', async () => {
+			await vscode.commands.executeCommand('setContext', 'dwiNov.settingsTree', false);
+			await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', true);
+			const saved = context.workspaceState.get<unknown>(BINDING_KEY);
+			if (saved && typeof saved === 'object' && 'projectId' in saved && typeof saved.projectId === 'string' && 'promptId' in saved && typeof saved.promptId === 'string') {
+				const generation = actionGeneration, activeProject = await projectViews.getActiveProjectId();
+				if (generation === actionGeneration && activeProject === saved.projectId) await openBoundPrompt(saved.projectId, saved.promptId, generation);
+			}
+		});
+	}
 	return {
 		getSnapshot: () => workflow.snapshot,
 		subscribe: (listener: () => void) => workflow.subscribe(listener),
 		dispatch: (command: ReviewCommand) => workflow.dispatch(command),
 		readWorkerInput: (version: number) => workflow.readWorkerInput(version),
 		readReplacementAttempts: () => workflow.readReplacementAttempts(),
+		projectContext: projectViews,
+		createProjectPrompt,
 	};
 }
 
-export async function deactivate() { await Promise.all([archive?.close(), model?.dispose(), projectContext?.dispose()]); }
+export async function deactivate() { await closeReview?.(); projectContext?.dispose(); await model?.dispose(); }

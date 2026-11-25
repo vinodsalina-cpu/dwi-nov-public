@@ -38,7 +38,6 @@
         {
           "id": "dwi.projectContext",
           "name": "Project Context",
-          "type": "webview",
           "when": "dwiNov.projectContextOpen"
         }
       ]
@@ -59,9 +58,53 @@
         "icon": "$(arrow-left)"
       },
       {
+        "command": "dwiNov.scratch",
+        "title": "Switch to Scratch prompt"
+      },
+      {
         "command": "dwiNov.searchSettings",
         "title": "Search settings",
         "icon": "$(search)"
+      },
+      {
+        "command": "dwi.projectContext.initialize",
+        "title": "Dwi Nov: Initialize Project"
+      },
+      {
+        "command": "dwi.projectContext.select",
+        "title": "Dwi Nov: Open Project"
+      },
+      {
+        "command": "dwi.projectContext.new",
+        "title": "Dwi Nov: New Project Prompt"
+      },
+      {
+        "command": "dwi.projectContext.open",
+        "title": "Dwi Nov: Open Recent Prompt"
+      },
+      {
+        "command": "dwi.projectContext.complete",
+        "title": "Dwi Nov: Complete Prompt"
+      },
+      {
+        "command": "dwi.projectContext.archive",
+        "title": "Dwi Nov: Archive Prompt"
+      },
+      {
+        "command": "dwi.projectContext.restore",
+        "title": "Dwi Nov: Restore Prompt"
+      },
+      {
+        "command": "dwi.projectContext.reviewContext",
+        "title": "Dwi Nov: Review Project Context Excerpts"
+      },
+      {
+        "command": "dwi.projectContext.hideRecent",
+        "title": "Dwi Nov: Hide Recent Prompt"
+      },
+      {
+        "command": "dwi.projectContext.attachApprovedSources",
+        "title": "Dwi Nov: Attach Approved Sources"
       }
     ],
     "menus": {
@@ -77,15 +120,44 @@
           "group": "navigation@1"
         },
         {
+          "command": "dwiNov.scratch",
+          "when": "view == dwiNov.home",
+          "group": "navigation@3"
+        },
+        {
           "command": "dwiNov.searchSettings",
           "when": "view == dwiNov.settings",
           "group": "navigation@2"
+        },
+        {
+          "command": "dwi.projectContext.initialize",
+          "when": "view == dwi.projectContext",
+          "group": "navigation@1"
+        },
+        {
+          "command": "dwi.projectContext.reviewContext",
+          "when": "view == dwi.projectContext",
+          "group": "navigation@2"
+        },
+        {
+          "command": "dwi.projectContext.attachApprovedSources",
+          "when": "view == dwiNov.home && dwi.projectContext.hasBoundPrompt",
+          "group": "context"
         }
+      ],
+      "view/item/context": [
+        { "command": "dwi.projectContext.complete", "when": "view == dwi.projectContext && viewItem == projectContext.prompt", "group": "inline" },
+        { "command": "dwi.projectContext.archive", "when": "view == dwi.projectContext && viewItem == projectContext.prompt", "group": "inline" },
+        { "command": "dwi.projectContext.restore", "when": "view == dwi.projectContext && viewItem == projectContext.prompt", "group": "inline" },
+        { "command": "dwi.projectContext.hideRecent", "when": "view == dwi.projectContext && viewItem == projectContext.prompt", "group": "3_hide" }
       ],
       "commandPalette": [
         {
           "command": "dwiNov.returnToDraft",
           "when": "dwiNov.settingsTree"
+        },
+        {
+          "command": "dwiNov.scratch"
         },
         {
           "command": "dwiNov.searchSettings",
@@ -125,12 +197,12 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run compile && node scripts/bundle-onnx.cjs",
-    "compile": "tsc -p ./ && node scripts/bundle-project-context.cjs",
-    "watch": "node scripts/bundle-project-context.cjs && tsc --watch -p ./",
+    "compile": "tsc -p ./",
+    "watch": "tsc --watch -p ./",
     "test": "npm run compile && vscode-test",
     "test:review": "npm run compile && node --test test/edit-contract.cjs test/rewrite-contract.cjs test/context-sources.cjs && node test/request-review.cjs",
     "test:contract": "npm run compile && node --test test/edit-contract.cjs",
-    "test:project-context": "node scripts/bundle-project-context.cjs --tests && node --test \"out/project-context/test/*.test.mjs\"",
+    "test:project-context": "npm run compile && node --test test/project-context-core.cjs test/project-context-file-store.cjs test/review-checkpoint.cjs",
     "test:modernbert": "npm run compile && node prototypes/modernbert/test-runner.cjs",
     "package": "vsce package --allow-missing-repository --out dwi-nov.vsix"
   },
