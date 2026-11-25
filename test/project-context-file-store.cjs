@@ -1,0 +1,87 @@
+const assert = require('node:assert/strict');
+const { describe, it } = require('node:test');
+const { mkdtemp, mkdir, readFile, rm, writeFile } = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { promisify } = require('node:util');
+const { FileRecordStore, RecordCorruptionError } = require('../out/project-context/file-store');
+
+const safePart = value => Buffer.from(value, 'utf8').toString('hex');
+
+const execFile = promisify(require('node:child_process').execFile);
+const key = { kind: 'prompt', projectId: 'project-A_1', promptId: 'prompt~A' };
+const input = (title, value) => ({ summary: { title, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z' }, value });
+async function fixture(fn) {
+	const root = await mkdtemp(join(tmpdir(), 'dwi context store '));
+	try { await fn(root); } finally { await rm(root, { recursive: true, force: true }); }
+}
+
+describe('FileRecordStore', () => {
+	it('isolates unsafe identifiers, supports creates and expected-version conflicts across store objects', async () => fixture(async root => {
+		const legacy = join(root, 'prototype.sqlite'); await writeFile(legacy, 'must remain opaque');
+		const a = new FileRecordStore(root); const b = new FileRecordStore(root);
+		const [one, other] = await Promise.all([a.write(key, null, input('one', { body: 'private' })), b.write(key, null, input('other', {}))]);
+		assert.equal([one, other].filter(x => x.kind === 'saved').length, 1);
+		assert.equal([one, other].filter(x => x.kind === 'conflict').length, 1);
+		const current = await a.read(key); assert.equal(current.revision, 1);
+		const [left, right] = await Promise.all([a.write(key, 1, input('left', 1)), b.write(key, 1, input('right', 2))]);
+		assert.equal([left, right].filter(x => x.kind === 'saved').length, 1);
+		assert.equal([left, right].filter(x => x.kind === 'conflict').length, 1);
+		assert.equal((await a.read(key)).revision, 2);
+		assert.equal((await a.list('prompt', key.projectId)).length, 1);
+		assert.equal(await readFile(legacy, 'utf8'), 'must remain opaque');
+		assert.equal((await a.list('prompt', 'different-project')).length, 0);
+	}));
+
+	it('does not replace incomplete or malformed committed slots and recovers latest valid history read-only', async () => fixture(async root => {
+		const store = new FileRecordStore(root);
+		await store.write(key, null, input('first', { v: 1 })); await store.write(key, 1, input('second', { v: 2 }));
+		const dir = join(root, 'projects', safePart(key.projectId), 'prompts', safePart(key.promptId));
+		await writeFile(join(dir, '2', 'metadata.json'), '{');
+		await mkdir(join(dir, '3'));
+		const recovered = await store.read(key);
+		assert.equal(recovered.revision, 1); assert.equal(recovered.recovered, true);
+		assert.equal((await store.write(key, 1, input('overwrite?', {}))).kind, 'conflict');
+		assert.equal(await readFile(join(dir, '2', 'metadata.json'), 'utf8'), '{');
+		await rm(join(dir, '1'), { recursive: true }); await rm(join(dir, '2'), { recursive: true });
+		await assert.rejects(store.read(key), RecordCorruptionError);
+		await assert.rejects(store.write(key, null, input('replacement', {})), RecordCorruptionError);
+	}));
+
+	it('lists summaries without opening payloads and isolates bad items', async () => fixture(async root => {
+		const store = new FileRecordStore(root);
+		await store.write(key, null, input('visible', { large: true }));
+		const project = join(root, 'projects', safePart(key.projectId));
+		const prompt = join(project, 'prompts', safePart(key.promptId));
+		await writeFile(join(prompt, '1', 'payload.json'), '{broken');
+		const headers = await store.list('prompt', key.projectId);
+		assert.equal(headers.length, 1); assert.equal(headers[0].summary.title, 'visible');
+		assert.deepEqual(Object.keys(headers[0]).sort(), ['key', 'revision', 'summary']);
+		await assert.rejects(store.read(key), RecordCorruptionError);
+		await assert.rejects(store.read({ kind: 'prompt', projectId: '../escape', promptId: 'evil' }), TypeError);
+		await assert.rejects(store.write({ kind: 'project', projectId: '' }, null, input('bad', {})), TypeError);
+	}));
+
+	it('stores case-distinct identifiers in distinct portable paths', async () => fixture(async root => {
+		const store = new FileRecordStore(root);
+		const upper = { kind: 'project', projectId: 'Project-A' };
+		const lower = { kind: 'project', projectId: 'project-a' };
+		assert.notEqual(safePart(upper.projectId), safePart(lower.projectId));
+		assert.equal(safePart('a'.repeat(50)).length, 100);
+		await store.write(upper, null, input('upper', { id: 'upper' }));
+		await store.write(lower, null, input('lower', { id: 'lower' }));
+		assert.equal((await store.read(upper)).value.id, 'upper');
+		assert.equal((await store.read(lower)).value.id, 'lower');
+		assert.equal((await store.list('project')).length, 2);
+	}));
+
+	it('serializes independent process revision races without replacing the winner', async () => fixture(async root => {
+		const store = new FileRecordStore(root); await store.write(key, null, input('base', {}));
+		const source = `const {FileRecordStore}=require(${JSON.stringify(join(process.cwd(), 'out/project-context/file-store'))}); const s=new FileRecordStore(process.argv[2]); s.write(${JSON.stringify(key)},1,{summary:{title:process.argv[3],createdAt:'2026-01-01T00:00:00.000Z',updatedAt:'2026-01-02T00:00:00.000Z'},value:{}}).then(x=>process.stdout.write(x.kind));`;
+		const script = join(root, 'race.cjs'); await writeFile(script, source);
+		const run = title => execFile(process.execPath, [script, root, title]);
+		const results = await Promise.all([run('p1'), run('p2')]);
+		assert.deepEqual(results.map(x => x.stdout).sort(), ['conflict', 'saved']);
+		assert.equal((await store.read(key)).revision, 2);
+	}));
+});
