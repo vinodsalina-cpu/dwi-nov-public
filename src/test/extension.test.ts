@@ -84,10 +84,15 @@ suite('Dwi Nov extension', () => {
 		await vscode.commands.executeCommand('dwi.projectContext.open', {projectId, promptId});
 		const text = 'A durable prompt checkpoint for the extension host.';
 		let snapshot = api.getSnapshot();
-		api.dispatch({type: 'edit', text, version: snapshot.version, revision: snapshot.revision});
-		await new Promise(resolve => setTimeout(resolve, 700));
+		assert.equal(api.dispatch({type: 'edit', text, version: snapshot.version, revision: snapshot.revision}).status, 'accepted', 'edit dispatch is accepted');
+		assert.equal(api.getSnapshot().text, text, 'live prompt contains the edit');
+		const deadline = Date.now() + 5_000;
 		let stored = await views.readPrompt(projectId, promptId);
-		assert.ok((JSON.stringify(stored?.value) ?? '').includes(text), 'saved checkpoint contains the edited prompt');
+		while (stored?.value && (stored.value as {checkpoint?: {current?: {current?: {text?: string}}}}).checkpoint?.current?.current?.text !== text && Date.now() < deadline) {
+			await new Promise(resolve => setTimeout(resolve, 50));
+			stored = await views.readPrompt(projectId, promptId);
+		}
+		assert.equal((stored?.value as {checkpoint?: {current?: {current?: {text?: string}}}} | undefined)?.checkpoint?.current?.current?.text, text, 'saved checkpoint contains the edited prompt');
 		await vscode.commands.executeCommand('dwiNov.scratch');
 		assert.equal(api.getSnapshot().text, '');
 		await vscode.commands.executeCommand('dwi.projectContext.archive', {projectId, promptId});
@@ -96,6 +101,6 @@ suite('Dwi Nov extension', () => {
 		snapshot = api.getSnapshot();
 		assert.equal(snapshot.text, text);
 		stored = await views.readPrompt(projectId, promptId);
-		assert.ok((JSON.stringify(stored?.value) ?? '').includes(text), 'restored checkpoint retains the edited prompt');
+		assert.equal((stored?.value as {checkpoint?: {current?: {current?: {text?: string}}}} | undefined)?.checkpoint?.current?.current?.text, text, 'restored checkpoint retains the edited prompt');
 	});
 });

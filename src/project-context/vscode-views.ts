@@ -13,6 +13,7 @@ type ProjectEntry = { id: string; record: StoredRecord; value: ProjectValue; roo
 const RECENT_PROJECTS_KEY = 'dwi.projectContext.hiddenProjects';
 const MAX_HIDDEN_PROJECTS = 100;
 const RECENT_LIMIT = 20;
+const RECENT_PROMPTS_KEY = 'dwi.projectContext.recentPrompts';
 
 /** Host adapter: the file store and service remain the sole owners of durable records. */
 export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscode.Disposable {
@@ -68,7 +69,7 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 	private trusted(): void { if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace before using project context.'); }
 	private localUri(uri: vscode.Uri): void { const reason = unsupportedStorageReason(uri); if (reason) throw new Error(reason); }
 
-	async refresh(): Promise<void> {
+	async refresh(notify = true): Promise<void> {
 		if (this.refreshing) return this.refreshing;
 		this.refreshing = (async () => {
 			this.roots = await resolveWorkspaceRoots();
@@ -85,7 +86,7 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 			}
 			this.entries = entries;
 			if (this.selectedProjectId && !entries.some(entry => entry.id === this.selectedProjectId)) this.selectedProjectId = undefined;
-			this.changed.fire(undefined);
+			if (notify) this.changed.fire(undefined);
 		})().finally(() => { this.refreshing = undefined; });
 		return this.refreshing;
 	}
@@ -100,18 +101,22 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 	}
 
 	async getChildren(node?: Node): Promise<Node[]> {
-		await this.refresh();
-		const isGroup = ['projectContext.group', 'projectContext.activeGroup', 'projectContext.completedGroup', 'projectContext.archivedGroup'].includes(node?.contextValue ?? '');
-		const projectId = node?.projectId ?? (isGroup ? undefined : await this.getActiveProjectId());
-		if (projectId) return this.projectChildren(projectId, node?.contextValue);
+		await this.refresh(false);
+		if (node?.contextValue === 'projectContext.recentPrompts') return this.recentPromptNodes(this.context.globalState.get(RECENT_PROMPTS_KEY, []));
+		if (node?.projectId) return this.projectChildren(node.projectId, node.contextValue);
+		if (node) return [];
 		const hidden = new Set(this.context.globalState.get<string[]>(RECENT_PROJECTS_KEY, []));
 		const recent = [...this.entries].filter(entry => !hidden.has(entry.id)).sort((a, b) => b.record.summary.updatedAt.localeCompare(a.record.summary.updatedAt)).slice(0, RECENT_LIMIT);
-		const currentRootProjects = this.entries.filter(entry => entry.available && entry.root && this.roots.some(root => root.identity === entry.root!.identity));
-		const homeProject = currentRootProjects.length === 1 ? currentRootProjects[0].id : undefined;
-		const nodes: Node[] = [{ label: 'Home', contextValue: homeProject ? 'projectContext.project' : 'projectContext.home', projectId: homeProject, collapsible: vscode.TreeItemCollapsibleState.Expanded },
+		const recentPrompts = this.context.globalState.get<Array<{ projectId: string; promptId: string; title: string; updatedAt: string }>>(RECENT_PROMPTS_KEY, []).slice(0, RECENT_LIMIT);
+		const nodes: Node[] = [{ label: 'Home', contextValue: 'projectContext.home', collapsible: vscode.TreeItemCollapsibleState.Expanded },
 			{ label: 'Initialize Project', command: 'dwi.projectContext.initialize', contextValue: 'projectContext.initialize' }];
-		if (this.entries.length) nodes.push({ label: 'Recent projects', contextValue: 'projectContext.group', collapsible: vscode.TreeItemCollapsibleState.Expanded }, ...recent.map(entry => ({ label: entry.record.summary.title, description: entry.available ? entry.root?.canonicalPath : 'Unavailable checkout', command: 'dwi.projectContext.select', projectId: entry.id, contextValue: 'projectContext.project' })));
+		if (recent.length) nodes.push({ label: 'Recent projects', contextValue: 'projectContext.group', collapsible: vscode.TreeItemCollapsibleState.Collapsed });
+		if (recentPrompts.length) nodes.push({ label: 'Recent prompts', contextValue: 'projectContext.recentPrompts', collapsible: vscode.TreeItemCollapsibleState.Collapsed });
 		return nodes;
+	}
+
+	private recentPromptNodes(items: Array<{ projectId: string; promptId: string; title: string; updatedAt: string }>): Node[] {
+		return items.slice(0, RECENT_LIMIT).map(prompt => ({ label: prompt.title, description: `${prompt.updatedAt} · ${this.entries.some(entry => entry.id === prompt.projectId && entry.available) ? 'Available' : 'Unavailable project'}`, command: 'dwi.projectContext.open', projectId: prompt.projectId, promptId: prompt.promptId, contextValue: 'projectContext.prompt' }));
 	}
 
 	private async projectChildren(projectId: string, group?: string): Promise<Node[]> {
@@ -133,10 +138,14 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		const archived = prompts.filter(item => !!item.summary.archivedAt);
 		const recents = await service.listRecents(projectId, RECENT_LIMIT);
 		const promptNode = (item: RecordHeader): Node => ({ label: item.summary.title, description: item.summary.updatedAt, command: 'dwi.projectContext.open', projectId, promptId: item.key.kind === 'prompt' ? item.key.promptId : undefined, contextValue: 'projectContext.prompt' });
-		if (!group) nodes.push({ label: `Recent (${recents.length})`, contextValue: 'projectContext.group', collapsible: vscode.TreeItemCollapsibleState.Collapsed }, ...recents.map(item => ({ ...promptNode(item), description: `Recent · ${item.summary.accessedAt ?? item.summary.updatedAt}` })));
-		if (group !== 'projectContext.activeGroup') nodes.push({ label: `Active (${active.length})`, contextValue: 'projectContext.activeGroup', collapsible: vscode.TreeItemCollapsibleState.Collapsed }, ...active.map(promptNode));
-		if (group !== 'projectContext.completedGroup') nodes.push({ label: `Completed (${completed.length})`, contextValue: 'projectContext.completedGroup', collapsible: vscode.TreeItemCollapsibleState.Collapsed }, ...completed.map(promptNode));
-		if (group !== 'projectContext.archivedGroup') nodes.push({ label: `Archived (${archived.length})`, contextValue: 'projectContext.archivedGroup', collapsible: vscode.TreeItemCollapsibleState.Collapsed }, ...archived.map(promptNode));
+		if (group === 'projectContext.group') return this.entries.filter(item => !new Set(this.context.globalState.get<string[]>(RECENT_PROJECTS_KEY, [])).has(item.id)).sort((a, b) => b.record.summary.updatedAt.localeCompare(a.record.summary.updatedAt)).slice(0, RECENT_LIMIT).map(item => ({ label: item.record.summary.title, description: item.available ? item.root?.canonicalPath : 'Unavailable checkout', command: 'dwi.projectContext.select', projectId: item.id, contextValue: 'projectContext.project' }));
+		if (!group) {
+			nodes.splice(0, 1, { label: entry.record.summary.title, description: this.checkoutDescription(entry.root), contextValue: 'projectContext.project', command: 'dwi.projectContext.select', projectId });
+			nodes.push({ label: `Recent (${recents.length})`, contextValue: 'projectContext.group', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
+		}
+		if (group !== 'projectContext.activeGroup') nodes.push({ label: `Active (${active.length})`, contextValue: 'projectContext.activeGroup', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
+		if (group !== 'projectContext.completedGroup') nodes.push({ label: `Completed (${completed.length})`, contextValue: 'projectContext.completedGroup', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
+		if (group !== 'projectContext.archivedGroup') nodes.push({ label: `Archived (${archived.length})`, contextValue: 'projectContext.archivedGroup', projectId, collapsible: vscode.TreeItemCollapsibleState.Collapsed });
 		return nodes;
 	}
 
@@ -172,7 +181,7 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 	}
 
 	async getActiveProjectId(): Promise<string | undefined> {
-		await this.refresh();
+		await this.refresh(false);
 		const candidates: ProjectCandidate[] = this.entries.filter(entry => entry.available && entry.root).map(entry => ({
 			projectId: entry.id, location: entry.root!.canonicalPath, active: true,
 			containsActiveResource: !!vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri.scheme === 'file' && containsPath(entry.root!.canonicalPath, vscode.window.activeTextEditor.document.uri.fsPath),
@@ -217,7 +226,14 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 
 	async createPrompt(projectId: string, title: string, checkpoint?: unknown) { const { service } = await this.requireProject(projectId, true); const value = await service.createPrompt(projectId, title, checkpoint); await this.refresh(); return value; }
 	async readPrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId); return service.readPrompt(projectId, promptId); }
-	async touchPrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.touchPrompt(projectId, promptId); await this.refresh(); return value; }
+	private async rememberPrompt(projectId: string, promptId: string): Promise<void> {
+		const entry = this.entries.find(item => item.id === projectId);
+		const record = entry?.root ? await this.service(entry.root).readPrompt(projectId, promptId).catch(() => undefined) : undefined;
+		const current = this.context.globalState.get<Array<{ projectId: string; promptId: string; title: string; updatedAt: string }>>(RECENT_PROMPTS_KEY, []);
+		const title = record?.summary.title ?? current.find(item => item.projectId === projectId && item.promptId === promptId)?.title;
+		if (title) await this.context.globalState.update(RECENT_PROMPTS_KEY, [{ projectId, promptId, title, updatedAt: new Date().toISOString() }, ...current.filter(item => item.projectId !== projectId || item.promptId !== promptId)].slice(0, RECENT_LIMIT));
+	}
+	async touchPrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.touchPrompt(projectId, promptId); await this.rememberPrompt(projectId, promptId); await this.refresh(); return value; }
 	async listPrompts(projectId: string) { const { service } = await this.requireProject(projectId); return service.listPrompts(projectId); }
 	async markComplete(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.markComplete(projectId, promptId); await this.refresh(); return value; }
 	async archivePrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.archivePrompt(projectId, promptId); await this.refresh(); return value; }

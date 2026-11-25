@@ -50,9 +50,8 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		const task = saveTail.then(async () => {
 			if (promptBinding?.projectId !== binding.projectId || promptBinding.promptId !== binding.promptId) return;
 			const saved = await projectViews!.savePrompt(binding.projectId, binding.promptId, checkpoint, binding.revision);
-			binding.revision = saved.revision; lastSaved = serialized;
-			const touched = await projectViews!.touchPrompt(binding.projectId, binding.promptId);
-			if (promptBinding?.projectId === binding.projectId && promptBinding.promptId === binding.promptId) binding.revision = touched.revision;
+			if (promptBinding?.projectId === binding.projectId && promptBinding.promptId === binding.promptId && promptBinding.revision === binding.revision) promptBinding.revision = saved.revision;
+			lastSaved = serialized;
 		});
 		saveTail = task.catch(() => undefined);
 		pendingSave = task;
@@ -96,16 +95,16 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		if (!projectViews || expectedGeneration !== actionGeneration || !await projectViews.verifyOwningProject(projectId) || expectedGeneration !== actionGeneration) return;
 		const record = await projectViews.readPrompt(projectId, promptId);
 		if (expectedGeneration !== actionGeneration || !record || !isPromptValue(record.value)) return;
-		const checkpoint = record.value.checkpoint ?? null;
+		// Touch before binding so payload and revision always come from one authoritative read.
+		const selected = record.recovered ? record : await projectViews.touchPrompt(projectId, promptId);
+		if (expectedGeneration !== actionGeneration || !selected || !isPromptValue(selected.value)) return;
+		const checkpoint = selected.value.checkpoint ?? null;
 		hydrating = true;
 		if (checkpoint !== null && !workflow.restoreCheckpoint(checkpoint)) { hydrating = false; throw new Error('Saved prompt is invalid; the current review was kept.'); }
 		if (checkpoint === null) workflow.restoreCheckpoint(null);
-		await persistBinding({projectId, promptId, revision: record.revision});
+		await persistBinding({projectId, promptId, revision: selected.revision});
 		lastSaved = JSON.stringify(checkpoint); hydrating = false;
 		await openPage('draft');
-		if (expectedGeneration !== actionGeneration) return;
-		const touched = await projectViews.touchPrompt(projectId, promptId);
-		if (promptBinding?.projectId === projectId && promptBinding.promptId === promptId) promptBinding.revision = touched.revision;
 	};
 	const createProjectPrompt = async (projectId: string, title: string, checkpoint?: unknown) => {
 		if (!projectViews) throw new Error('Project Context is not active.');
@@ -127,12 +126,12 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		vscode.commands.registerCommand('dwiNov.scratch', async () => { ++actionGeneration; await safe('Could not switch to Scratch', async () => { const result = await flushOrResolveConflict(); if (result === 'stay') return; if (result === 'scratch') { await openPage('draft'); return; } workflow.cancel(); hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; await persistBinding(); lastSaved = ''; await openPage('draft'); }); }),
 		vscode.commands.registerCommand('dwiNov.contextSources', () => openContextSources(workflow)),
 		vscode.commands.registerCommand('dwiNov.searchSettings', async () => { const selection = await vscode.window.showQuickPick(searchableSettings, {placeHolder: 'Filter settings by key or path', matchOnDescription: true}); if (selection) await openPage(selection.page, selection.key); }),
-		vscode.commands.registerCommand('dwiNov.open', async () => { ++actionGeneration; const generation = actionGeneration; await safe('Could not open Dwi Nov', async () => { await openPage('draft'); const saved = context.workspaceState.get<unknown>(BINDING_KEY); if (projectViews && saved && typeof saved === 'object' && 'projectId' in saved && typeof saved.projectId === 'string' && 'promptId' in saved && typeof saved.promptId === 'string') await openBoundPrompt(saved.projectId, saved.promptId, generation); }); }),
+		vscode.commands.registerCommand('dwiNov.open', async () => { ++actionGeneration; await safe('Could not open Dwi Nov', async () => { await openPage('draft'); }); }),
 	];
 	if (projectViews) subscriptions.push(
 		vscode.workspace.onDidChangeWorkspaceFolders(() => { const gen = ++actionGeneration; void safe('Could not reconcile project context', async () => { await reconcile(); if (promptBinding && !await projectViews.verifyOwningProject(promptBinding.projectId) && gen === actionGeneration) { const result = await flushOrResolveConflict(); workflow.cancel(); await persistBinding(); if (result !== 'scratch') { hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; } } }); }),
 		vscode.workspace.onDidGrantWorkspaceTrust(() => { void reconcile(); }),
-		vscode.window.onDidChangeActiveTextEditor(() => { ++actionGeneration; void reconcile(); }),
+		vscode.window.onDidChangeActiveTextEditor(() => { void reconcile(); }),
 		vscode.window.registerTreeDataProvider('dwi.projectContext', projectViews),
 		vscode.commands.registerCommand('dwi.projectContext.initialize', () => safe('Could not initialize project', async () => { const id = await projectViews.initialize(); if (id) { await context.workspaceState.update('dwi.projectContext.activeProject', id); await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', true); } return id; })),
 		vscode.commands.registerCommand('dwi.projectContext.new', () => safe('Could not create prompt', async () => {
@@ -179,7 +178,7 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		// Keep the native Home view selected on activation; restore a saved prompt only after scope is ready.
 		void safe('Could not restore active prompt', async () => {
 			await vscode.commands.executeCommand('setContext', 'dwiNov.settingsTree', false);
-			await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', false);
+			await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', true);
 			const saved = context.workspaceState.get<unknown>(BINDING_KEY);
 			if (saved && typeof saved === 'object' && 'projectId' in saved && typeof saved.projectId === 'string' && 'promptId' in saved && typeof saved.promptId === 'string') {
 				const generation = actionGeneration, activeProject = await projectViews.getActiveProjectId();
