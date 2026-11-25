@@ -12,6 +12,10 @@ code --install-extension dwi-nov.vsix
 
 After installation, select the Dwi Nov icon in the Activity Bar. The view is also available with **Dwi Nov: Open** from the Command Palette.
 
+The **Project Context** view uses native VS Code navigation. Initialize a project to this local checkout, then create and reopen project prompts from the active, completed and archived groups. Project data is stored in the extension's private global storage. Excerpt context is added only after you select files and approve the exact displayed text.
+
+See [Project Context architecture](docs/project-context-architecture.md) for ownership and persistence boundaries, and the [verification handoff](docs/project-context-verification.md) for reproducible Linux container checks and recovery steps.
+
 ## Develop
 
 Run `npm install`, then press `F5` in VS Code to launch an Extension Development Host with the TypeScript watcher running. The **Dwi Nov: Open** command opens the custom sidebar view.

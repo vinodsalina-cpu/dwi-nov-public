@@ -8,8 +8,8 @@ import { combinePreview } from './draft-preview';
 import { createHarperReviewer, type HarperReview } from './harper-review';
 import { QwenRewriteError, rewriteWithQwen } from './qwen-rewrite';
 import { mapPrompt, readPromptMapping, type PromptMapping } from './prompt-mapping';
-import { RequestReview, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
-import { applyEditResult, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceSnapshot } from './edit-contract';
+import { RequestReview, type DraftSnapshot, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
+import { applyEditResult, createEditRequest, createSourceSnapshot, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceSnapshot } from './edit-contract';
 import { createRewriteRequest } from './rewrite-request';
 import type { ContextSource } from './context-sources';
 
@@ -40,7 +40,7 @@ type RewriteOutcome = { source: SourceSnapshot; result: Exclude<AppliedSkillResu
 type Ready = ({ phase: 'ready' } | { phase: 'harper-reviewed'; harper: Checked }) & { rewriteOutcome?: RewriteOutcome };
 type WordingReview = { wording: string; status: 'checking' | 'ready' | 'failed'; groups: Checked['groups'] };
 type Proposal = HarperHandoff & { id: number; proposed: string; checkedWording?: string; previousWordings?: string[];
-	source: SourceSnapshot; result: AppliedRewrite; review: WordingReview };
+	source: SourceSnapshot; result: AppliedRewrite; review: WordingReview; restoredConfirmationKind?: 'proposal' | 'source' | 'edited' };
 type Mapped = { answers?: Answer[]; status: 'mapped' | 'needs-revision'; frame: PromptMapping; editVersion: number; parsed: PromptMapping };
 type MappingResult = { status: 'checking' } | Mapped
 	| { status: 'failed'; message: string };
@@ -54,8 +54,26 @@ type ActiveJob = { phase: 'checking-harper' } | RewriteJob;
 type Stage = Ready | ActiveJob
 	| ProposedStage
 	| { phase: 'confirmed'; base: Ready; rewrite: Proposal & { confirmed: string } };
+type RestoredProposal = ProposedStage | Extract<Stage, {phase: 'confirmed'}>;
 type ReviewBatch = { status: 'checking' | 'ready' | 'needs-text' | 'failed'; issues: TextIssue[] };
-type SavedBranch = { timeline: DraftTimeline; stage: Exclude<Stage, ActiveJob>; title: string; copyKey?: string; input?: string; batch?: ReviewBatch };
+type SavedBranch = { timeline: DraftTimeline; stage: Exclude<Stage, ActiveJob>; title: string; copyKey?: string; input?: string; batch?: ReviewBatch; proposalBase?: DraftTimeline };
+type ProposalCheckpoint = Readonly<{ source: {id: string; revision: number; text: string}; envelope: unknown; reviewBase: DraftTimeline;
+	previousWordings: readonly string[]; proposed: string; checkedWording?: string; review: {wording: string; status: 'ready' | 'failed'; groups: Checked['groups']};
+	confirmed?: string; confirmationKind?: 'proposal' | 'source' | 'edited'; mapping?: {wording: string; parsed: PromptMapping; frame: PromptMapping; answers?: Answer[]; editVersion: number} }>;
+
+/** Versioned JSON-safe user work. Runtime engines, jobs, and derived checks are deliberately absent. */
+export type ReviewCheckpoint = Readonly<{
+	schemaVersion: 1;
+	initial: DraftSnapshot;
+	current: DraftTimeline;
+	activeBranch: number;
+	branches: readonly Readonly<{ id: number; timeline: DraftTimeline; title: string; copyKey?: string; input?: string }> [];
+	copyKey?: string;
+	input?: string;
+	contextSources: readonly ContextSource[];
+	interrupted: boolean;
+	proposal?: ProposalCheckpoint;
+}>;
 
 export type WorkerInput = Readonly<{
 	version: number; revision: number; proposalId: number; sourceText: string; wording: string;
@@ -96,6 +114,33 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 function index(value: unknown): value is number {
 	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+const categories = ['rules', 'repository', 'documents', 'connectors', 'mcp', 'working-memory'];
+function validSpan(text: string, value: unknown): boolean {
+	return record(value) && index(value.start) && index(value.end) && value.start < value.end && value.end <= text.length &&
+		typeof value.text === 'string' && text.slice(value.start, value.end) === value.text &&
+		(value.score === undefined || typeof value.score === 'number' && Number.isFinite(value.score));
+}
+function validDraftSnapshot(value: unknown): value is DraftSnapshot {
+	if (!record(value) || typeof value.text !== 'string' || !Array.isArray(value.approvals) || !Array.isArray(value.choices) ||
+		!Array.isArray(value.repeatedWords) || typeof value.inTextReview !== 'boolean' || typeof value.reviewed !== 'boolean') return false;
+	const approvalIds = new Set<number>();
+	for (const approval of value.approvals) {
+		if (!record(approval) || !index(approval.id) || approvalIds.has(approval.id) || !validSpan(value.text, approval.word) ||
+			!['term', 'occurrence'].includes(String(approval.scope)) || (approval.advisory !== undefined && approval.advisory !== true) ||
+			(approval.reason !== undefined && typeof approval.reason !== 'string')) return false;
+		approvalIds.add(approval.id);
+	}
+	const spans = (items: unknown[]) => items.every(item => validSpan(value.text as string, item));
+	if (!spans(value.repeatedWords)) return false;
+	const choiceKeys = new Set<string>();
+	for (const choice of value.choices) {
+		if (!validSpan(value.text, choice) || typeof choice.replacement !== 'string' || typeof choice.custom !== 'boolean') return false;
+		const key = `${choice.start}:${choice.end}`;
+		if (choiceKeys.has(key)) return false;
+		choiceKeys.add(key);
+	}
+	return true;
 }
 
 // Include every possible location of an ambiguous single edit in the affected span.
@@ -183,6 +228,172 @@ export class ReviewWorkflow {
 
 	constructor(private readonly services: ReviewServices = localServices, private readonly capture?: LogCapture) {}
 
+	exportCheckpoint(): ReviewCheckpoint {
+		const saved = [...this.branches].map(([id, branch]) => ({ id, timeline: branch.timeline, title: branch.title,
+			...(branch.copyKey !== undefined && {copyKey: branch.copyKey}), ...(branch.input !== undefined && {input: branch.input}),
+			...('rewrite' in branch.stage && {proposal: this.proposalCheckpoint(branch.stage, branch.proposalBase)}) }));
+		return structuredClone({ schemaVersion: 1, initial: this.draft.checkpointInitial(), current: this.draft.timeline(),
+			activeBranch: this.activeBranch, branches: saved, input: this.input, contextSources: this.contextSources,
+			...(this.activeBranch !== 0 && {copyKey: this.activeCopyKey}),
+			...('rewrite' in this.stage && {proposal: this.proposalCheckpoint(this.stage)}),
+			interrupted: this.stage.phase === 'rewriting' || this.stage.phase === 'checking-harper' ||
+				this.batch?.status === 'checking' || this.entryStatus === 'checking' || this.mapping?.result.status === 'checking' || this.rewriteCheck !== undefined });
+	}
+
+	private proposalCheckpoint(stage: ProposedStage | Extract<Stage, {phase: 'confirmed'}>, rewriteBase?: DraftTimeline): ProposalCheckpoint {
+		const proposal = stage.rewrite;
+		const mapping = this.sessionMappings.get(proposal.result);
+		const review = proposal.review.status === 'checking' ? { ...proposal.review, status: 'failed' as const } : proposal.review;
+		return { source: {id: proposal.source.id, revision: proposal.source.revision, text: proposal.source.text}, envelope: {
+			schemaVersion: 1, jobId: proposal.result.jobId, source: sourceRef(proposal.source),
+			...(proposal.result.kind === 'proposal' ? {kind: 'proposal', edits: proposal.result.edits} : {kind: 'unchanged'}),
+			...(proposal.result.obligations && {obligations: proposal.result.obligations}) },
+			reviewBase: rewriteBase ?? this.rewriteBases.get(proposal.result)!, previousWordings: proposal.previousWordings ?? [], proposed: proposal.proposed,
+			...(proposal.checkedWording !== undefined && {checkedWording: proposal.checkedWording}),
+			review: {wording: review.wording, status: review.status === 'ready' ? 'ready' : 'failed', groups: review.groups},
+			...('confirmed' in proposal && {confirmed: proposal.confirmed, confirmationKind: proposal.restoredConfirmationKind ??
+				(proposal.confirmed === proposal.text ? 'source' : proposal.confirmed === proposal.result.text ? 'proposal' : 'edited')}),
+			...(mapping && mapping.wording === proposal.checkedWording && {mapping: {
+				wording: mapping.wording, parsed: mapping.result.parsed, frame: mapping.result.frame, answers: mapping.result.answers,
+				editVersion: mapping.result.editVersion}}) };
+	}
+
+	private buildRestoredProposal(saved: ProposalCheckpoint, timelineText: string, title: string): RestoredProposal | undefined {
+		if (!record(saved) || !record(saved.source) || typeof saved.source.id !== 'string' || !index(saved.source.revision) ||
+			typeof saved.source.text !== 'string' || !Array.isArray(saved.previousWordings) ||
+			!saved.previousWordings.every(wording => typeof wording === 'string') || typeof saved.proposed !== 'string' || !saved.proposed.trim() ||
+			!record(saved.reviewBase) || !validDraftSnapshot(saved.reviewBase.current) || !Array.isArray(saved.reviewBase.past) ||
+			!saved.reviewBase.past.every(validDraftSnapshot) || !Array.isArray(saved.reviewBase.future) || !saved.reviewBase.future.every(validDraftSnapshot) ||
+			!record(saved.review) || typeof saved.review.wording !== 'string' || !['ready', 'failed'].includes(String(saved.review.status)) ||
+			!Array.isArray(saved.review.groups) || (saved.checkedWording !== undefined && typeof saved.checkedWording !== 'string') ||
+			(saved.confirmed !== undefined && (typeof saved.confirmed !== 'string' || !['proposal','source','edited'].includes(String(saved.confirmationKind))))) return;
+		const source = createSourceSnapshot({id: saved.source.id, revision: saved.source.revision, text: saved.source.text});
+		const envelope = saved.envelope;
+		if (!record(envelope) || typeof envelope.jobId !== 'string' || !envelope.jobId.length) return;
+		const request = createEditRequest(source, envelope.jobId);
+		const applied = applyEditResult(request, envelope);
+		if (!applied.ok || (applied.value.kind !== 'proposal' && applied.value.kind !== 'unchanged') ||
+			applied.value.text !== saved.proposed || saved.reviewBase.current.text !== saved.source.text ||
+			!([saved.source.text, ...saved.previousWordings].includes(timelineText))) return;
+		const result = applied.value;
+		this.rewriteBases.set(result, structuredClone(saved.reviewBase));
+		const baseDraft = {text: saved.source.text, revision: 0};
+		const proposal: Proposal = { ...baseDraft, id: 1, proposed: result.text, source, result,
+			previousWordings: [...saved.previousWordings], ...(saved.checkedWording !== undefined && {checkedWording: saved.checkedWording}),
+			review: {wording: saved.review.wording, status: 'failed', groups: structuredClone(saved.review.groups)} };
+		if (saved.review.groups.some(group => {
+			if (!record(group) || !index(group.start) || !index(group.end) || group.start > group.end ||
+				group.end > saved.review.wording.length || !Array.isArray(group.advice)) return true;
+			return group.advice.some(advice => !record(advice) || !index(advice.start) || !index(advice.end) ||
+				advice.start > advice.end || advice.end > saved.review.wording.length ||
+				(advice.source !== 'Markov' && advice.source !== 'Harper') || typeof advice.message !== 'string');
+		})) return;
+		let stage: RestoredProposal = {phase: 'proposal', base: {phase: 'ready'}, rewrite: proposal};
+		if (saved.mapping !== undefined) {
+			const value = saved.mapping;
+			if (!record(value) || typeof value.wording !== 'string' || value.wording !== saved.checkedWording || !index(value.editVersion) ||
+				value.editVersion < 1 || !Array.isArray(value.answers) && value.answers !== undefined) return;
+			const parsed = readPromptMapping(value.parsed, value.wording, 'restored-parsed', 'parser');
+			const frameId = typeof value.frame?.id === 'string' ? value.frame.id : '';
+			if (!frameId) return;
+			const frame = readPromptMapping(value.frame, value.wording, frameId, 'developer');
+			const questions = clarificationQuestions({frame, parsed});
+			const answers = value.answers?.map(answer => {
+				if (!record(answer) || typeof answer.questionId !== 'string' || typeof answer.text !== 'string' || !answer.text.trim() ||
+					!questions.some(question => question.id === answer.questionId)) throw new Error('invalid answer');
+				return {questionId: answer.questionId, text: answer.text};
+			});
+			if (answers && new Set(answers.map(answer => answer.questionId)).size !== answers.length) return;
+			const mapped: Mapped = { status: answers?.length && questions.every(question => answers.some(answer => answer.questionId === question.id)) && frame.actions.length
+				? 'mapped' : mappingStatus(frame), parsed, frame, answers, editVersion: value.editVersion };
+			this.sessionMappings.set(result, {wording: value.wording, result: mapped});
+		}
+		if (saved.confirmed !== undefined) {
+			const kind = saved.confirmationKind!;
+			const provenance = kind === 'proposal' ? result.provenance : [{output:{start:0,end:saved.confirmed.length},source:kind === 'source' ? {start:0,end:saved.source.text.length} : null}];
+			const changes = kind === 'proposal' ? result.changes : kind === 'source' ? [] : [{rangeOffset:0,rangeLength:saved.source.text.length,text:saved.confirmed}];
+			const validCoverage = provenance.length > 0 && provenance[0].output.start === 0 && provenance.at(-1)!.output.end === saved.confirmed.length &&
+				provenance.every((part, index) => part.output.start < part.output.end && part.output.end <= saved.confirmed!.length &&
+					(index === 0 || provenance[index - 1].output.end === part.output.start) &&
+					(part.source === null || part.source.start >= 0 && part.source.start < part.source.end && part.source.end <= saved.source.text.length &&
+						saved.confirmed!.slice(part.output.start, part.output.end) === saved.source.text.slice(part.source.start, part.source.end)));
+			if (!saved.confirmed.trim() || !validCoverage || kind === 'proposal' && saved.confirmed !== result.text ||
+				kind === 'source' && saved.confirmed !== timelineText || kind === 'edited' && (changes[0].rangeOffset !== 0 || changes[0].rangeLength !== saved.source.text.length || changes[0].text !== saved.confirmed)) return;
+		stage = {phase:'confirmed', base:{phase:'ready'}, rewrite:{...proposal, confirmed:saved.confirmed, restoredConfirmationKind:kind}};
+		}
+		return stage;
+	}
+
+	/** Validates the complete serialized shape before cancelling or replacing the live session. */
+	restoreCheckpoint(input: unknown): boolean {
+		const validString = (value: unknown): value is string => typeof value === 'string';
+		const validSnapshot = validDraftSnapshot;
+		const validTimeline = (value: unknown): value is DraftTimeline => record(value) && validSnapshot(value.current) &&
+			Array.isArray(value.past) && value.past.every(validSnapshot) && Array.isArray(value.future) && value.future.every(validSnapshot);
+		const validContext = (value: unknown): value is ContextSource[] => Array.isArray(value) && value.every(item => record(item) &&
+			typeof item.id === 'string' && typeof item.label === 'string' && categories.includes(String(item.category)) &&
+			(['connectors', 'mcp'].includes(String(item.category)) || typeof item.content === 'string') &&
+			(!('content' in item) || typeof item.content === 'string'));
+		let checkpoint: ReviewCheckpoint;
+		if (input === null) {
+			checkpoint = { schemaVersion: 1, initial: { text: '', approvals: [], choices: [], repeatedWords: [], inTextReview: false, reviewed: false },
+				current: { current: { text: '', approvals: [], choices: [], repeatedWords: [], inTextReview: false, reviewed: false }, past: [], future: [] },
+				activeBranch: 0, branches: [], contextSources: [], interrupted: false };
+		} else {
+			if (!record(input) || input.schemaVersion !== 1 || !validSnapshot(input.initial) || !validTimeline(input.current) ||
+				!index(input.activeBranch) || !Array.isArray(input.branches) || !validContext(input.contextSources) ||
+				(input.input !== undefined && !validString(input.input)) || (input.copyKey !== undefined && !validString(input.copyKey)) || typeof input.interrupted !== 'boolean' ||
+				!input.branches.every(branch => record(branch) && index(branch.id) && branch.id !== input.activeBranch && validTimeline(branch.timeline) && validString(branch.title) &&
+					(branch.copyKey === undefined || validString(branch.copyKey)) && (branch.input === undefined || validString(branch.input)))) return false;
+			if (new Set(input.branches.map((branch: any) => branch.id)).size !== input.branches.length ||
+				input.branches.some((branch: any) => branch.proposal !== undefined && !record(branch.proposal)) ||
+				(input.proposal !== undefined && !record(input.proposal))) return false;
+			try { checkpoint = structuredClone(input) as unknown as ReviewCheckpoint; } catch { return false; }
+		}
+		let restoredProposals = new Map<number, RestoredProposal>();
+		if (input !== null) {
+			try {
+				const activeProposal = (checkpoint as ReviewCheckpoint & {proposal?: ProposalCheckpoint}).proposal;
+				if (activeProposal) {
+					const proposal = this.buildRestoredProposal(activeProposal, checkpoint.current.current.text, checkpoint.current.current.text);
+					if (!proposal) return false;
+					restoredProposals.set(checkpoint.activeBranch, proposal);
+				}
+				for (const branch of (checkpoint as ReviewCheckpoint & {branches: readonly (ReviewCheckpoint['branches'][number] & {proposal?: ProposalCheckpoint})[]}).branches) {
+					if (!branch.proposal) continue;
+					const proposal = this.buildRestoredProposal(branch.proposal, branch.timeline.current.text, branch.timeline.current.text);
+					if (!proposal) return false;
+					restoredProposals.set(branch.id, proposal);
+				}
+			} catch { return false; }
+		}
+		this.cancel();
+		clearTimeout(this.refreshTimer); this.refreshTimer = undefined;
+		this.clearLint(); this.clearMapping(); this.rewriteCheck = undefined;
+		this.branches.clear(); this.traceIds.clear(); this.sourcesByBranch.clear();
+		this.draft.reset(checkpoint.initial);
+		this.draft.resume(checkpoint.current, !checkpoint.interrupted || restoredProposals.has(checkpoint.activeBranch));
+		this.activeBranch = checkpoint.activeBranch; this.nextBranch = this.activeBranch;
+		this.input = checkpoint.input; this.activeCopyKey = (checkpoint as ReviewCheckpoint & {copyKey?: string}).copyKey;
+		if (checkpoint.contextSources.length) this.sourcesByBranch.set(this.activeBranch, checkpoint.contextSources);
+		for (const branch of checkpoint.branches) {
+			if (branch.id === this.activeBranch) continue;
+			const restoredStage = restoredProposals.get(branch.id) ?? {phase: 'ready' as const};
+			this.branches.set(branch.id, { timeline: branch.timeline, stage: restoredStage, title: branch.title,
+				copyKey: branch.copyKey, input: branch.input,
+				proposalBase: 'rewrite' in restoredStage ? this.rewriteBases.get(restoredStage.rewrite.result) : undefined });
+			this.nextBranch = Math.max(this.nextBranch, branch.id);
+		}
+		this.stage = {phase: 'ready'}; this.batch = undefined; this.entryStatus = undefined; this.lastPreview = undefined;
+		const restoredProposal = restoredProposals.get(this.activeBranch);
+		this.stage = this.draft.state === 'ready' && restoredProposal ? restoredProposal : {phase: 'ready'};
+		if (this.stage.phase === 'proposal' || this.stage.phase === 'confirmed') {
+			Object.assign(this.stage.rewrite, {revision: this.draft.revision, id: this.version + 1});
+		}
+		this.commit(checkpoint.interrupted ? 'Previous review work was interrupted. Review it again to continue.' : undefined);
+		return true;
+	}
+
 	get snapshot() {
 		const { stage, draft } = this;
 		const base = 'base' in stage ? stage.base : stage;
@@ -204,7 +415,7 @@ export class ReviewWorkflow {
 	readWorkerInput(version: number): WorkerInput | undefined {
 		if (version !== this.version || this.stage.phase !== 'confirmed') return;
 		const { id, revision, text, confirmed, source, result } = this.stage.rewrite;
-		const kind = confirmed === text ? 'source' : confirmed === result.text ? 'proposal' : 'edited';
+		const kind = this.stage.rewrite.restoredConfirmationKind ?? (confirmed === text ? 'source' : confirmed === result.text ? 'proposal' : 'edited');
 		// A human's revised wording is an explicit whole-text replacement, not the model's edit plan.
 		const changes = kind === 'source' ? [] : kind === 'proposal' ? result.changes :
 			[{ rangeOffset: 0, rangeLength: text.length, text: confirmed }];
@@ -465,7 +676,8 @@ export class ReviewWorkflow {
 		const tip = timeline.future[0] ?? timeline.current;
 		const title = resting.phase === 'confirmed' ? resting.rewrite.confirmed :
 			projectText(tip.text, [...tip.choices].sort((a, b) => a.start - b.start)).text;
-		this.branches.set(this.activeBranch, { timeline, stage: resting, title, copyKey: this.activeCopyKey, input: this.input, batch: batch ?? undefined });
+		this.branches.set(this.activeBranch, { timeline, stage: resting, title, copyKey: this.activeCopyKey, input: this.input, batch: batch ?? undefined,
+			proposalBase: 'rewrite' in resting ? this.rewriteBases.get(resting.rewrite.result) : undefined });
 	}
 
 	private openBranch(id: number, branch: SavedBranch): CommandResult {
@@ -488,6 +700,7 @@ export class ReviewWorkflow {
 		const base = 'base' in stage ? stage.base : stage;
 		const ready: Ready = base.phase === 'harper-reviewed' ? { phase: base.phase, harper: { ...base.harper, revision } } : base;
 		this.stage = 'rewrite' in stage ? { ...stage, base: ready, rewrite: { ...stage.rewrite, revision } } as Stage : ready;
+		if ('rewrite' in this.stage && branch.proposalBase) this.rewriteBases.set(this.stage.rewrite.result, branch.proposalBase);
 		if (this.stage.phase === 'proposal' && this.stage.rewrite.review.status === 'checking') return this.checkWording(this.stage.rewrite.review.wording);
 		if (this.batch?.status === 'ready') return this.commit();
 		return this.stage.phase === 'ready' ? this.draftChanged() : this.commit();

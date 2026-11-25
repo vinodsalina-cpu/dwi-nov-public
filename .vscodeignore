@@ -12,4 +12,5 @@ tsconfig.json
 vendor/harper.js-3.3.0.tgz
 prototypes/**
 project-context/**
-out/project-context/test/**
+scripts/bundle-project-context.cjs
+out/project-context/**
