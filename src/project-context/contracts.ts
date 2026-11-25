@@ -49,7 +49,7 @@ export type ApprovedContext = {
   basisFingerprint?: string;
   sources: ContextSource[];
 };
-export type PromptValue = { schemaVersion: 1; checkpoint?: unknown };
+export type PromptValue = { schemaVersion: 1; checkpoint?: unknown; agentReadyCopy?: string };
 export type CheckoutIdentity = {
   checkoutKey: string;
   rootLabel: string;
@@ -125,7 +125,7 @@ export function isProjectValue(v: unknown): v is ProjectValue {
 }
 
 export function isPromptValue(v: unknown): v is PromptValue {
-  return object(v) && v.schemaVersion === 1;
+  return object(v) && v.schemaVersion === 1 && (v.agentReadyCopy === undefined || str(v.agentReadyCopy));
 }
 
 export function resolveCandidate(input: CandidateResolution): Resolution {

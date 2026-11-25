@@ -148,7 +148,10 @@ function createMappingEditor(api) {
 	return function update(data) {
 		if (data.type === 'copy-result') {
 			if (data.version !== source?.version) return;
-			$('message').textContent = data.ok ? 'Copied.' : 'Copy failed. Select the prompt to copy it.'; return;
+			$('message').textContent = data.ok ? (data.saved ? 'Saved and copied.' : 'Copied.')
+				: data.saved ? 'Saved. Clipboard copy failed.' : data.saveFailed ? 'Could not save the prompt.'
+				: data.stale ? 'The prompt changed. Review it before copying again.' : 'Copy failed. Select the prompt to copy it.';
+			return;
 		}
 		if (!data.mapping) {source = draft = currentQuestion = editingQuestion = undefined; submitting = saving = false; answerDrafts.clear(); return;}
 		const previous = source;

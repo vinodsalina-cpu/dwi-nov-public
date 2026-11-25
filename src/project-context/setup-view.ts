@@ -19,7 +19,7 @@ export class ProjectSetupView implements vscode.WebviewViewProvider {
 	constructor(
 		private readonly extensionUri: vscode.Uri,
 		private readonly projects: ProjectContextViews,
-		private readonly navigate: (page: 'home' | 'draft') => Promise<void>,
+		private readonly navigate: (page: 'home' | 'recents' | 'draft') => Promise<void>,
 	) {}
 
 	resolveWebviewView(view: vscode.WebviewView) {
@@ -80,7 +80,7 @@ export class ProjectSetupView implements vscode.WebviewViewProvider {
 				handling = true;
 				let changed = false;
 				try {
-					if (message.type === 'home' || message.type === 'draft') {
+					if (message.type === 'home' || message.type === 'recents' || message.type === 'draft') {
 						pending = undefined;
 						await this.navigate(message.type);
 						return;

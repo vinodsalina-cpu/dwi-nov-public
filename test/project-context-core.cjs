@@ -213,6 +213,19 @@ class MemoryStore {
   const afterStaleEdit = await firstWindow.readPrompt(projectId, firstPrompt.key.promptId);
   assert.deepEqual(afterStaleEdit.value.checkpoint, { state: 2 });
   assert.equal(afterStaleEdit.summary.title, 'Prompt one');
+  const exactCopy = 'Review the parser documentation.\n\nRelevant Context\n\nRead README.md.\n';
+  const completed = await firstWindow.savePrompt(projectId, firstPrompt.key.promptId, { state: 2 },
+    undefined, afterStaleEdit.revision, exactCopy);
+  assert.equal(completed.summary.completed, true);
+  assert.equal(completed.value.agentReadyCopy, exactCopy);
+  const touched = await secondWindow.touchPrompt(projectId, firstPrompt.key.promptId);
+  assert.equal(touched.summary.updatedAt, completed.summary.updatedAt, 'opening is separate from saved recency');
+  await assert.rejects(() => firstWindow.archivePrompt(projectId, firstPrompt.key.promptId, completed.revision), /Concurrent update conflict/);
+  const savedAgain = await firstWindow.savePrompt(projectId, firstPrompt.key.promptId, { state: 2 }, undefined, touched.revision);
+  assert.equal(savedAgain.summary.completed, true);
+  const revised = await firstWindow.savePrompt(projectId, firstPrompt.key.promptId, { state: 3 }, undefined, savedAgain.revision);
+  assert.equal(revised.summary.completed, false);
+  assert.equal(revised.value.agentReadyCopy, exactCopy, 'new work preserves the last completed copy');
 
   const otherId = 'project-other';
   assert.equal((await firstWindow.listRecents(otherId)).length, 0);

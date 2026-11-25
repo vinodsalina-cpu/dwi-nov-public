@@ -103,6 +103,14 @@
         "title": "Dwi Nov: Complete Prompt"
       },
       {
+        "command": "dwiNov.openRecents",
+        "title": "Dwi Nov: Recents"
+      },
+      {
+        "command": "dwi.projectContext.copyFinal",
+        "title": "Copy Agent-Ready Prompt"
+      },
+      {
         "command": "dwi.projectContext.archive",
         "title": "Dwi Nov: Archive Prompt"
       },
@@ -158,9 +166,10 @@
       ],
       "view/item/context": [
         { "command": "dwi.projectContext.complete", "when": "view == dwi.projectPrompts && viewItem == projectContext.prompt", "group": "inline" },
-        { "command": "dwi.projectContext.archive", "when": "view == dwi.projectPrompts && viewItem == projectContext.prompt", "group": "inline" },
-        { "command": "dwi.projectContext.restore", "when": "view == dwi.projectPrompts && viewItem == projectContext.prompt", "group": "inline" },
-        { "command": "dwi.projectContext.hideRecent", "when": "view == dwi.projectPrompts && viewItem == projectContext.prompt", "group": "3_hide" }
+        { "command": "dwi.projectContext.copyFinal", "when": "view == dwi.projectPrompts && viewItem == projectContext.completedPrompt", "group": "1_copy" },
+        { "command": "dwi.projectContext.archive", "when": "view == dwi.projectPrompts && (viewItem == projectContext.prompt || viewItem == projectContext.completedPrompt)", "group": "inline" },
+        { "command": "dwi.projectContext.restore", "when": "view == dwi.projectPrompts && (viewItem == projectContext.prompt || viewItem == projectContext.completedPrompt)", "group": "inline" },
+        { "command": "dwi.projectContext.hideRecent", "when": "view == dwi.projectPrompts && (viewItem == projectContext.prompt || viewItem == projectContext.completedPrompt)", "group": "3_hide" }
       ],
       "commandPalette": [
         {

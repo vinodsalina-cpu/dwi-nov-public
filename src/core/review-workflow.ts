@@ -314,7 +314,7 @@ export class ReviewWorkflow {
 		if (saved.mapping !== undefined) {
 			const value = saved.mapping;
 			if (!record(value) || typeof value.wording !== 'string' || value.wording !== saved.checkedWording || !index(value.editVersion) ||
-				value.editVersion < 1 || !Array.isArray(value.answers) && value.answers !== undefined) return;
+				!Array.isArray(value.answers) && value.answers !== undefined) return;
 			const parsed = readPromptMapping(value.parsed, value.wording, 'restored-parsed', 'parser');
 			const frameId = typeof value.frame?.id === 'string' ? value.frame.id : '';
 			if (!frameId) return;
@@ -424,7 +424,7 @@ export class ReviewWorkflow {
 		}
 		this.stage = {phase: 'ready'}; this.batch = undefined; this.entryStatus = undefined; this.lastPreview = undefined;
 		const restoredProposal = restoredProposals.get(this.activeBranch);
-		this.stage = this.draft.state === 'ready' && restoredProposal ? restoredProposal : {phase: 'ready'};
+		this.stage = restoredProposal ?? {phase: 'ready'};
 		if (this.stage.phase === 'proposal' || this.stage.phase === 'confirmed') {
 			Object.assign(this.stage.rewrite, {revision: this.draft.revision, id: this.version + 1});
 		}
@@ -440,7 +440,8 @@ export class ReviewWorkflow {
 		return structuredClone({
 			version: this.version, revision: draft.revision, text: draft.text, state: draft.state, stepIds: this.stepIds,
 			canNext: this.canNext(), entryStatus: this.entryStatus, input: this.submittedInput, batch: this.batch && { ...this.batch, expanded: draft.inTextReview },
-			phase: this.batch ? (stage.phase === 'ready' ? 'text-review' as const : stage.phase) : draft.state === 'editor' ? 'draft' as const : draft.state === 'review' ? 'review' as const : stage.phase,
+			phase: this.batch ? (stage.phase === 'ready' ? 'text-review' as const : stage.phase) :
+				'rewrite' in stage ? stage.phase : draft.state === 'editor' ? 'draft' as const : draft.state === 'review' ? 'review' as const : stage.phase,
 			flags: draft.flags, approvals: draft.approvals, history: { ...draft.history, activeBranch: this.activeBranch, activeCopyKey: this.activeCopyKey,
 				branches: Array.from(this.branches, ([id, {title, copyKey, stage}]) => ({ id, title, copyKey,
 					proposalId: 'rewrite' in stage ? stage.rewrite.id : undefined })).reverse() }, notice: this.notice,

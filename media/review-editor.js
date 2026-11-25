@@ -49,11 +49,22 @@
 	let inputCheck;
 	let previewId = 0;
 	let archiveRequest;
+	let readyCopyVersion, readyCopyResult;
 	const visibleEditor = () => [editor, source, stagedInput, rewriteText].find(field => !field.hidden);
 	const currentWording = () => wordingDrafts.find(item => sameProposal(item, snapshot?.rewrite));
 	// Textareas normalize CRLF on read. Until an input event, keep the host's exact string.
 	const displayedWording = () => snapshot?.rewrite?.confirmed ?? currentWording()?.wording ??
 		snapshot?.clarification?.wording ?? snapshot?.rewrite?.checkedWording ?? snapshot?.rewrite?.proposed ?? '';
+	const readyToCopy = () => pageStep === 3 && snapshot?.clarification?.status === 'ready' &&
+		snapshot.clarification.mapping && snapshot.clarification.wording === displayedWording();
+	$('copy-ready-prompt').addEventListener('click', () => {
+		if (!readyToCopy() || pending || reviewTree.editing() || readyCopyVersion !== undefined) return;
+		const {frame, editVersion} = snapshot.clarification.mapping;
+		readyCopyVersion = snapshot.version; readyCopyResult = undefined;
+		vscode.postMessage({type: 'copy-ready-prompt', version: snapshot.version,
+			proposalId: snapshot.rewrite?.id, frameId: frame.id, editVersion});
+		render();
+	});
 	let previewRequested = pageStep === 4;
 	const updateMapping = createMappingEditor({postMessage(message) {
 		if (message.type === 'save-mapping' || message.type === 'answer-question') send(message.type, message);
@@ -88,7 +99,10 @@
 		return {step: pageStep, name: $('step-' + pageStep).dataset.stepName, variant: viewedBranch + 1,
 			id: editingInput() ? inputCheck?.stepId : snapshot.stepIds[pageStep - 1],
 			undo: counts?.undoCount ?? wording?.undo?.length ?? 0, redo: counts?.redoCount ?? wording?.redo?.length ?? 0};
-	}, () => visibleEditor()?.focus(), () => { closeIssue(); closeActionMenu(); });
+	}, resume => {
+		if (resume && reached !== undefined) selectStep(reached);
+		else (visibleEditor() ?? $('step-' + pageStep)).focus();
+	}, () => { closeIssue(); closeActionMenu(); });
 
 	function rememberPendingDraft() {
 		// A discarded webview can recover unsent typing. Clear it as soon as the host acknowledges it.
@@ -537,6 +551,17 @@
 			if (editingInput() && (!inputCheck || inputCheck.text !== text)) stageInput();
 		}
 		reviewTree.render(snapshot, pageStep === 3, !!pending);
+		const readyCopy = $('copy-ready-prompt'), copyStatus = $('copy-ready-status');
+		if (readyCopyVersion !== snapshot.version) readyCopyVersion = undefined;
+		readyCopy.hidden = !readyToCopy();
+		readyCopy.disabled = !!pending || reviewTree.editing() || readyCopyVersion !== undefined;
+		copyStatus.hidden = readyCopy.hidden || readyCopyResult?.version !== snapshot.version;
+		if (!copyStatus.hidden) {
+			const {ok, saved, saveFailed, stale} = readyCopyResult;
+			copyStatus.textContent = ok ? (saved ? 'Saved and copied.' : 'Copied.')
+				: saved ? 'Saved. Clipboard copy failed.' : saveFailed ? 'Could not save the prompt.'
+					: stale ? 'The prompt changed. Review it before copying again.' : 'Could not copy the prompt.';
+		}
 		if (rewrite) {
 			const local = currentWording();
 			if (local && local.wording === rewrite.confirmed) removeWording(local);
@@ -634,7 +659,14 @@
 			}
 			return;
 		}
-		if (data?.type === 'copy-result') { updateMapping(data); return; }
+		if (data?.type === 'copy-result') {
+			if (data.ready) {
+				if (data.version === readyCopyVersion) {
+					readyCopyVersion = undefined; readyCopyResult = data; render();
+				}
+			} else updateMapping(data);
+			return;
+		}
 		if (data?.type === 'input-highlights') { reviewTree.highlights(data); return; }
 		if (data?.type === 'clarification-files' || data?.type === 'clarification-resource-error') { clarification.receive(data); return; }
 		if (data?.type === 'input-preview') {

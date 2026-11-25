@@ -5,7 +5,7 @@ import type { ReviewLogs } from './core/review-logs';
 import { parseStepId } from './core/step-id';
 import { ReviewWorkflow } from './core/review-workflow';
 import { inputHighlights } from './core/input-highlights';
-import { promptPreview, reviewedSections } from './core/clarification';
+import { promptPreview, reviewedSections, withReviewedMapping } from './core/clarification';
 import { includeContextSources } from './core/context-sources';
 import { mappingSections } from './core/mapping-summary';
 import { returnToInput } from './core/step-three';
@@ -15,12 +15,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { acceptsSetting, type PanelSettings, type SettingKey, type SettingsPage } from './review-settings';
 import type { HomePrompt, HomeState } from './project-context/vscode-views';
+import type { PromptRef, PromptSummary, RecentAction, RecentPrompt } from './project-context/prompt-recents';
 
 function icon(name: string): string {
 	return `<span class="codicon codicon-${name}" aria-hidden="true"></span>`;
 }
 
-export type PanelPage = 'home' | 'draft' | 'logs' | SettingsPage;
+export type PanelPage = 'home' | 'recents' | 'draft' | 'logs' | SettingsPage;
 type HomeAction = 'last' | 'new' | 'scratch' | 'recents';
 type StagedInput = {flow: ReviewWorkflow; id: number; branch: number; base: string; dispose: () => void};
 type PanelServices = {
@@ -31,6 +32,9 @@ type PanelServices = {
 	openProjectContext(): Promise<void>;
 	homeState(): Promise<HomeState>;
 	homeAction(action: HomeAction, lastPrompt?: HomePrompt): Promise<void>;
+	recentPrompts(): Promise<RecentPrompt[]>;
+	recentAction(action: RecentAction, prompt: PromptRef): Promise<PromptSummary | void>;
+	saveAgentReadyCopy(text: string, version: number): Promise<boolean>;
 };
 type LogQuery = {type: 'log-list' | 'log-read'; id?: unknown; token?: unknown; before?: unknown; seq?: unknown};
 
@@ -66,7 +70,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		}
 	}
 	private scratch?: {frameId: string; editVersion: number; value: unknown};
-	private route: {page: PanelPage; id?: string; key?: SettingKey} = {page: 'draft'};
+	private route: {page: PanelPage; id?: string; key?: SettingKey; resume?: boolean} = {page: 'draft'};
 	private inTree = false;
 	private treeLease?: () => void;
 	private parkedInput?: StagedInput;
@@ -80,7 +84,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		if (this.clients.size) { this.treeLease?.(); this.treeLease = undefined; }
 	}
 	private readonly clients = new Set<(message: unknown) => void>();
-	showPage(page: PanelPage, target: {id?: string; key?: SettingKey} = {}) {
+	showPage(page: PanelPage, target: {id?: string; key?: SettingKey; resume?: boolean} = {}) {
 		if (page === 'logs' && !this.panels?.settings().enabled) return;
 		this.route = {page, ...target};
 		for (const post of this.clients) post({type: 'panel-page', ...this.route});
@@ -101,6 +105,10 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		let homeRequest = 0;
 		let homePrompt: HomePrompt | undefined;
 		let homeActionPending = false;
+		let recentsRequest = 0;
+		let recentPrompts: RecentPrompt[] = [];
+		let recentActionPending = false;
+		let copying = false;
 		let previewGeneration = 0;
 		let staged = this.parkedInput;
 		this.parkedInput = undefined;
@@ -115,6 +123,13 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			if (!disposed) void Promise.resolve(webview.postMessage(message)).catch(() => {});
 		};
 		this.clients.add(post);
+		const showRecents = async () => {
+			const request = ++recentsRequest;
+			const rows = await this.panels!.recentPrompts();
+			if (request !== recentsRequest || this.route.page !== 'recents') return;
+			recentPrompts = rows;
+			post({type: 'recents-state', rows});
+		};
 		const sidebarSnapshot = () => {
 			const state = workflow.snapshot;
 			const mapping = state.mapping;
@@ -150,7 +165,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 							await panels.openProjectContext();
 							return;
 						case 'panel-page':
-							if (message.page === 'home' || message.page === 'draft' || message.page === 'logs') this.showPage(message.page, {id: parseStepId(message.id)});
+							if (message.page === 'home' || message.page === 'recents' || message.page === 'draft' || message.page === 'logs') this.showPage(message.page, {id: parseStepId(message.id)});
 							return;
 						case 'home-state': {
 							if (this.route.page !== 'home') return;
@@ -171,6 +186,25 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 								finally { homeActionPending = false; }
 							}
 							return;
+						case 'recents-state':
+							if (this.route.page === 'recents') await showRecents();
+							return;
+						case 'recents-action': {
+							const {action, projectId, promptId} = message;
+							if (this.route.page !== 'recents' || recentActionPending ||
+								(action !== 'continue' && action !== 'summarise' && action !== 'archive')) return;
+							const prompt = recentPrompts.find(row => row.projectId === projectId && row.promptId === promptId);
+							if (!prompt) throw new Error('This draft is no longer in Recents.');
+							recentActionPending = true;
+							try {
+								const summary = await panels.recentAction(action, prompt);
+								if (this.route.page === 'recents') {
+									if (summary) post({type: 'recents-summary', summary});
+									else await showRecents();
+								}
+							} finally { recentActionPending = false; }
+							return;
+						}
 						case 'panel-setting': {
 							const {key, value} = message;
 							if (acceptsSetting(key, value, panels.settings())) await panels.update(key, value);
@@ -224,12 +258,27 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 					this.scratch = {frameId:mapping.frame.id, editVersion:mapping.editVersion, value};
 				return;
 			}
-			if (message.type === 'copy-prompt') {
+			if (message.type === 'copy-prompt' || message.type === 'copy-ready-prompt') {
+				if (copying || this.route.page !== 'draft') return;
 				const state = sidebarSnapshot();
-				if (state.mappingId !== message.mappingId || state.version !== message.version || state.rewrite?.id !== message.proposalId ||
-					state.preview?.text === undefined) return;
-				try { await vscode.env.clipboard.writeText(state.preview.text); post({type:'copy-result',version:state.version,ok:true}); }
-				catch { post({type:'copy-result',version:state.version,ok:false}); }
+				const ready = message.type === 'copy-ready-prompt';
+				const result = {type: 'copy-result', version: message.version, ready};
+				let text: string | undefined;
+				if (state.version === message.version && state.rewrite?.id === message.proposalId) {
+					const mapping = state.clarification?.mapping;
+					if (ready && state.clarification?.status === 'ready' && mapping && mapping.frame.id === message.frameId && mapping.editVersion === message.editVersion) {
+						text = includeContextSources(withReviewedMapping(mapping.wording, mapping.frame, mapping.parsed), workflow.contextSources);
+					} else if (!ready && state.mappingId === message.mappingId) text = state.preview?.text;
+				}
+				if (!text?.trim()) { post({...result, ok: false, stale: true}); return; }
+				copying = true;
+				try {
+					let saved: boolean | undefined;
+					try { saved = await panels?.saveAgentReadyCopy(text, state.version); }
+					catch { post({...result, ok: false, saveFailed: true}); return; }
+					try { await vscode.env.clipboard.writeText(text); post({...result, ok: true, saved}); }
+					catch { post({...result, ok: false, saved}); }
+				} finally { copying = false; }
 				return;
 			}
 			if (message.type === 'action-list' || message.type === 'drop-wording-action') {
@@ -316,11 +365,13 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		const nonce = randomBytes(24).toString('base64');
 		const script = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-editor.js'));
 		const moduleScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-modules.js'));
+		const recentsScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-recents.js'));
 		const mappingScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'mapping-editor.js'));
 		const previewBody = readFileSync(join(this.extensionUri.fsPath,'media','rule-editor.html'),'utf8');
 		const treeScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-tree.js'));
 		const questionScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-clarification.js'));
 		const stylesheet = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-editor.css'));
+		const recentsStyles = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-recents.css'));
 		const glyph = (path: string) => `<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
 		const actionButton = (id: string, name: string, drawing: string) =>
 			`<button id="${id}" type="button" aria-label="${name}" title="${name}">${drawing}</button>`;
@@ -332,10 +383,12 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${webview.cspSource}; font-src ${webview.cspSource};">
 	<title>Review request</title>
 	<link rel="stylesheet" href="${stylesheet}">
+	<link rel="stylesheet" href="${recentsStyles}">
 </head>
 <body>
 	<aside class="panel-rail" aria-label="Modules">
 		<button id="focus-home" type="button" aria-label="Home" title="Home"${this.route.page === 'home' ? ' aria-current="page"' : ''}>${glyph('M2 7l6-5 6 5v7H9.5v-4h-3v4H2z')}</button>
+		<button id="focus-recents" type="button" aria-label="Recents" title="Recents"${this.route.page === 'recents' ? ' aria-current="page"' : ''}>${icon('history')}</button>
 		<button id="focus-draft" type="button" aria-label="Focus draft" title="Focus draft"${this.route.page === 'draft' ? ' aria-current="page"' : ''}>${icon('edit')}</button>
 		${actionButton('open-project-context', 'Project Context', glyph('M2 4h4l1.5 2H14v7H2zM5 8.5h6M5 10.5h4'))}
 		<div class="rail-bottom">
@@ -359,7 +412,28 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			<button class="home-link" id="home-recents" type="button" hidden>View recent prompts ${icon('chevron-right')}</button>
 			<p id="home-status" role="status"></p>
 		</section>
-		<div class="sheet"${this.route.page === 'home' ? ' hidden' : ''}>
+		<section class="recents-page" id="recents-page" aria-labelledby="recents-heading"${this.route.page === 'recents' ? '' : ' hidden'}>
+			<header><button id="recents-back" type="button" aria-label="Back to Recents" hidden>${icon('arrow-left')}</button><h2 id="recents-heading" tabindex="-1">Recents</h2></header>
+			<div id="recents-list-space"><ul id="recents-list" aria-label="Draft prompts"></ul><p id="recents-status" role="status"></p></div>
+			<footer>
+				<button class="home-link" id="recents-all" type="button" hidden>View all ${icon('chevron-right')}</button>
+				<nav id="recents-pagination" aria-label="Prompt pages" hidden>
+					<span id="recents-range" aria-live="polite"></span>
+					<button id="recents-prev" type="button" aria-label="Previous page">${icon('chevron-left')}</button>
+					<button id="recents-next" type="button" aria-label="Next page">${icon('chevron-right')}</button>
+				</nav>
+			</footer>
+			<div id="recents-menu" role="menu" aria-label="Prompt actions" popover="manual">
+				<button type="button" role="menuitem" tabindex="-1" data-action="continue">Continue</button>
+				<button type="button" role="menuitem" tabindex="-1" data-action="summarise">Summarise</button>
+				<button type="button" role="menuitem" tabindex="-1" data-action="archive">Archive</button>
+			</div>
+			<dialog id="recents-summary" aria-labelledby="recents-summary-title">
+				<h2 id="recents-summary-title"></h2><dl id="recents-summary-body"></dl>
+				<form method="dialog"><button type="submit" autofocus>Close</button></form>
+			</dialog>
+		</section>
+		<div class="sheet"${this.route.page === 'draft' ? '' : ' hidden'}>
 			<nav class="steps" aria-label="Draft steps">
 				<button id="step-1" type="button" aria-label="Step 1: Input" data-step-name="Input" aria-current="step">1</button>
 				<button id="step-2" type="button" aria-label="Step 2: Suggested edits" data-step-name="Suggested edits" hidden>2</button>
@@ -429,9 +503,11 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 					<button class="subtle" id="check-mapping" type="button" hidden>Next</button>
 					<button class="subtle" id="mapping-back" type="button" hidden>Back to revise</button>
 					<button id="copy-prompt" type="button" hidden>Copy prompt</button>
+					<button id="copy-ready-prompt" type="button" hidden>Copy prompt</button>
 					<button class="subtle" id="retry-mapping" type="button" hidden>Retry check</button>
 				</div>
 			</footer>
+			<p id="copy-ready-status" role="status" hidden></p>
 		</div>
 		<section id="info-panel" class="popover" popover="auto" aria-label="Draft information">
 			<dl><dt>Step</dt><dd id="info-step"></dd><dt>Variant</dt><dd id="info-variant"></dd>
@@ -498,6 +574,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			</div>
 		</dialog>
 	</main>
+	<script nonce="${nonce}" src="${recentsScript}"></script>
 	<script nonce="${nonce}" src="${moduleScript}"></script>
 	<script nonce="${nonce}" src="${mappingScript}"></script>
 	<script nonce="${nonce}" src="${questionScript}"></script>

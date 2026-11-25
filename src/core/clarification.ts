@@ -56,15 +56,18 @@ export function promptPreview(mapping: ClarifiedMapping, wording: string) {
 	let text = wording;
 	for (const edit of edits.sort((a, b) => b.start - a.start))
 		text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
-	if (mapping.frame !== mapping.parsed) {
-		const current = mappingSections(mapping.frame, mapping.parsed, wording);
-		const original = mappingSections(mapping.parsed, mapping.parsed, wording);
+	return {questions, pending: undefined, text: withReviewedMapping(text, mapping.frame, mapping.parsed, wording, notes)};
+}
+
+export function withReviewedMapping(text: string, frame: PromptMapping, parsed: PromptMapping, wording = text, notes: string[] = []) {
+	if (frame !== parsed) {
+		const current = mappingSections(frame, parsed, wording);
+		const original = mappingSections(parsed, parsed, wording);
 		for (const key of Object.keys(current) as (keyof typeof current)[]) {
 			if (key === 'unresolved' || !current[key]?.length || JSON.stringify(current[key]) === JSON.stringify(original[key])) continue;
 			const title = key.replace(/([A-Z])/g, ' $1').toLowerCase();
 			notes.push(title[0].toUpperCase() + title.slice(1) + ': ' + current[key]!.join('\n'));
 		}
 	}
-	if (notes.length) text += '\n\n' + notes.join('\n\n');
-	return {questions, pending: undefined, text};
+	return notes.length ? text + '\n\n' + notes.join('\n\n') : text;
 }

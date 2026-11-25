@@ -10,6 +10,7 @@
 	};
 	const icons = {
 		home: 'M2 7l6-5 6 5v7H9.5v-4h-3v4H2z',
+		recents: 'M3 7a5 5 0 1 1 1 5M3 3v4h4m1-2v3l2 1',
 		draft: 'm2 12 8-8 2 2-8 8zm6-6 2 2',
 		project: 'M2 4h4l1.5 2H14v7H2zM5 8.5h6M5 10.5h4',
 	};
@@ -55,7 +56,7 @@
 
 	function send(type, fields = {}) {
 		if (pending) return;
-		if (type === 'home' || type === 'draft') {
+		if (type === 'home' || type === 'recents' || type === 'draft') {
 			vscode.postMessage({type});
 			return;
 		}
@@ -122,9 +123,10 @@
 
 	function rail() {
 		const home = button(icon('home'), () => send('home'), {label: 'Home', title: 'Home', id: 'pc-home'});
+		const recents = button(icon('recents'), () => send('recents'), {label: 'Recents', title: 'Recents'});
 		const draftButton = button(icon('draft'), () => send('draft'), {label: 'Return to draft', title: 'Return to draft'});
 		const current = element('span', {'aria-current': 'page', 'aria-label': 'Project Context'}, icon('project'));
-		return element('nav', {class: 'pc-rail', 'aria-label': 'DWI modules'}, home, draftButton, current);
+		return element('nav', {class: 'pc-rail', 'aria-label': 'DWI modules'}, home, recents, draftButton, current);
 	}
 
 	function projectSelector() {

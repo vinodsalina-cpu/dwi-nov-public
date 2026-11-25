@@ -6,6 +6,7 @@ import { contextCharacterLimit, type ContextSource as RuntimeContextSource } fro
 import { FileRecordStore } from './file-store';
 import { isApprovedContext, isProjectValue, isPromptValue, type ApprovedContext, type ContextSource, type ProjectCandidate, type ProjectValue, type RecordHeader, type StoredRecord } from './contracts';
 import { ProjectContextService } from './service';
+import { savedDraftText, type PromptRef, type RecentPrompt } from './prompt-recents';
 import { readProjectSetup, type ProjectSetup, type ProjectSetupSource } from './setup';
 import { containsPath, hasObviousSecret, isSecretLikePath, resolveWorkspaceRoots, unsupportedStorageReason, type WorkspaceRoot } from './vscode-host';
 
@@ -18,19 +19,12 @@ export type PendingContextReview = {
 	basisFingerprint?: string;
 	sources: ContextSource[];
 };
-export type HomePrompt = { projectId: string; promptId: string; title: string; project: string; updatedAt: string };
+export type HomePrompt = RecentPrompt & { project: string };
 export type HomeState = { canStartProjectPrompt: boolean; lastPrompt?: HomePrompt };
 const RECENT_PROJECTS_KEY = 'dwi.projectContext.hiddenProjects';
 const MAX_HIDDEN_PROJECTS = 100;
 const RECENT_LIMIT = 20;
 const RECENT_PROMPTS_KEY = 'dwi.projectContext.recentPrompts';
-
-function hasSavedText(value: unknown): boolean {
-	if (!isPromptValue(value)) return false;
-	const checkpoint = value.checkpoint as {current?: {current?: {text?: unknown}}} | undefined;
-	const text = checkpoint?.current?.current?.text;
-	return typeof text === 'string' && !!text.trim();
-}
 
 /** Host adapter: the file store and service remain the sole owners of durable records. */
 export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscode.Disposable {
@@ -158,7 +152,8 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		const prompts = await service.listPrompts(projectId, true);
 		if (group === 'projectContext.activeGroup' || group === 'projectContext.completedGroup' || group === 'projectContext.archivedGroup') {
 			const selected = group === 'projectContext.activeGroup' ? prompts.filter(item => !item.summary.archivedAt && !item.summary.completed) : group === 'projectContext.completedGroup' ? prompts.filter(item => !item.summary.archivedAt && item.summary.completed) : prompts.filter(item => !!item.summary.archivedAt);
-			return selected.map(item => ({ label: item.summary.title, description: item.summary.updatedAt, command: 'dwi.projectContext.open', projectId, promptId: item.key.kind === 'prompt' ? item.key.promptId : undefined, contextValue: 'projectContext.prompt' }));
+			return selected.map(item => ({ label: item.summary.title, description: item.summary.updatedAt, command: 'dwi.projectContext.open', projectId, promptId: item.key.kind === 'prompt' ? item.key.promptId : undefined,
+				contextValue: item.summary.completed ? 'projectContext.completedPrompt' : 'projectContext.prompt' }));
 		}
 		const nodes: Node[] = [{ label: entry.record.summary.title, description: this.checkoutDescription(entry.root), contextValue: 'projectContext.projectHeader', collapsible: vscode.TreeItemCollapsibleState.None },
 			{ label: 'New prompt', command: 'dwi.projectContext.new', projectId, contextValue: 'projectContext.new' },
@@ -448,19 +443,24 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 
 	async createPrompt(projectId: string, title: string, checkpoint?: unknown) { const { service } = await this.requireProject(projectId, true); const value = await service.createPrompt(projectId, title, checkpoint); await this.refresh(); return value; }
 	async readPrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId); return service.readPrompt(projectId, promptId); }
-	async homeState(): Promise<HomeState> {
-		if (!vscode.workspace.isTrusted) return {canStartProjectPrompt: false};
+	private async promptCandidates(unfinished: boolean) {
+		if (!vscode.workspace.isTrusted) return {available: [], candidates: []};
 		await this.refresh(false);
 		const available = this.entries.filter(entry => entry.available && entry.root);
 		const candidates = (await Promise.all(available.map(async entry => {
 			const headers = await this.store.list('prompt', entry.id);
-			return headers.filter(header => header.key.kind === 'prompt' && !header.summary.archivedAt &&
+			return headers.filter(header => header.key.kind === 'prompt' && !header.summary.archivedAt && (!unfinished || !header.summary.completed) &&
 				!entry.value.hiddenPromptIds.includes(header.key.promptId)).map(header => ({entry, header}));
 		}))).flat().sort((a, b) => b.header.summary.updatedAt.localeCompare(a.header.summary.updatedAt));
+		return {available, candidates};
+	}
+
+	async homeState(): Promise<HomeState> {
+		const {available, candidates} = await this.promptCandidates(false);
 		for (const {entry, header} of candidates) {
 			if (header.key.kind !== 'prompt') continue;
 			const record = await this.store.read(header.key).catch(() => undefined);
-			if (!record || record.summary.archivedAt || !hasSavedText(record.value)) continue;
+			if (!record || record.summary.archivedAt || !savedDraftText(record.value)) continue;
 			return {canStartProjectPrompt: true, lastPrompt: {
 				projectId: entry.id, promptId: header.key.promptId, title: record.summary.title,
 				project: entry.record.summary.title, updatedAt: record.summary.updatedAt,
@@ -469,11 +469,30 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		return {canStartProjectPrompt: available.length > 0};
 	}
 
+	async workingPrompts(): Promise<RecentPrompt[]> {
+		const {candidates} = await this.promptCandidates(true);
+		const prompts: RecentPrompt[] = [];
+		for (const {entry, header} of candidates) {
+			if (header.key.kind !== 'prompt') continue;
+			const record = await this.store.read(header.key).catch(() => undefined);
+			if (!record || record.summary.archivedAt || record.summary.completed || !savedDraftText(record.value)) continue;
+			prompts.push({projectId: entry.id, promptId: header.key.promptId, title: record.summary.title, updatedAt: record.summary.updatedAt});
+		}
+		return prompts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.promptId.localeCompare(b.promptId));
+	}
+
+	async readWorkingPrompt({projectId, promptId}: PromptRef) {
+		const {entry, service} = await this.requireProject(projectId, true);
+		if (entry.value.hiddenPromptIds.includes(promptId)) return undefined;
+		const record = await service.readPrompt(projectId, promptId);
+		return record && !record.summary.archivedAt && !record.summary.completed && savedDraftText(record.value) ? record : undefined;
+	}
+
 	async canOpenHomePrompt(prompt: HomePrompt): Promise<boolean> {
 		const {entry, service} = await this.requireProject(prompt.projectId, true);
 		if (entry.value.hiddenPromptIds.includes(prompt.promptId)) return false;
 		const record = await service.readPrompt(prompt.projectId, prompt.promptId);
-		return !!record && !record.summary.archivedAt && hasSavedText(record.value);
+		return !!record && !record.summary.archivedAt && !!savedDraftText(record.value);
 	}
 	private async rememberPrompt(projectId: string, promptId: string): Promise<void> {
 		const entry = this.entries.find(item => item.id === projectId);
@@ -482,14 +501,19 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		const title = record?.summary.title ?? current.find(item => item.projectId === projectId && item.promptId === promptId)?.title;
 		if (title) await this.context.globalState.update(RECENT_PROMPTS_KEY, [{ projectId, promptId, title, updatedAt: new Date().toISOString() }, ...current.filter(item => item.projectId !== projectId || item.promptId !== promptId)].slice(0, RECENT_LIMIT));
 	}
-	async touchPrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.touchPrompt(projectId, promptId); await this.rememberPrompt(projectId, promptId); await this.refresh(); return value; }
+	async touchPrompt(projectId: string, promptId: string, expectedRevision?: number) { const { service } = await this.requireProject(projectId, true); const value = await service.touchPrompt(projectId, promptId, expectedRevision); await this.rememberPrompt(projectId, promptId); await this.refresh(); return value; }
 	async listPrompts(projectId: string) { const { service } = await this.requireProject(projectId); return service.listPrompts(projectId); }
 	async listRecentPrompts(projectId: string) { const { service } = await this.requireProject(projectId); return service.listRecents(projectId, RECENT_LIMIT); }
 	async markComplete(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.markComplete(projectId, promptId); await this.refresh(); return value; }
-	async archivePrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.archivePrompt(projectId, promptId); await this.refresh(); return value; }
+	async archivePrompt(projectId: string, promptId: string, expectedRevision?: number) { const { service } = await this.requireProject(projectId, true); const value = await service.archivePrompt(projectId, promptId, expectedRevision); await this.refresh(); return value; }
 	async restorePrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.restorePrompt(projectId, promptId); await this.refresh(); return value; }
 	async readProject(projectId: string) { const { service } = await this.requireProject(projectId); return service.readProject(projectId); }
-	async savePrompt(projectId: string, promptId: string, checkpoint: unknown, expectedRevision: number) { const { service } = await this.requireProject(projectId, true); const value = await service.savePrompt(projectId, promptId, checkpoint, undefined, expectedRevision); await this.refresh(); return value; }
+	async savePrompt(projectId: string, promptId: string, checkpoint: unknown, expectedRevision: number, agentReadyCopy?: string) {
+		const {service} = await this.requireProject(projectId, true);
+		const value = await service.savePrompt(projectId, promptId, checkpoint, undefined, expectedRevision, agentReadyCopy);
+		this.changed.fire(undefined);
+		return value;
+	}
 	async hideRecent(projectId: string, promptId?: string): Promise<void> {
 		this.trusted();
 		if (promptId) { const { service } = await this.requireProject(projectId, true); await service.hideRecent(projectId, promptId); }

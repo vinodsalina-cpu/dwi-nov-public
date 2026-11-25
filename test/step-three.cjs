@@ -67,6 +67,33 @@ test('question validation consumes the entire input and retains valid choices wh
 	assert.deepEqual(validateAnswer({kind:'file'}, [file.uri], [file]).value, [file]);
 });
 
+test('Continue retains the Step 3 proposal from the clean Next shortcut', async t => {
+	const text = 'Please review the parser documentation today.';
+	const flow = new ReviewWorkflow({
+		harper: async source => ({...source, findings: []}),
+		rewrite() { throw new Error('clean input should not require a rewrite worker'); },
+		stepThree: {map: async (wording, _, id) => parsed(wording, id)}
+	});
+	t.after(() => flow.cancel());
+	function send(type, fields = {}) {
+		const {version, revision} = flow.snapshot;
+		return flow.dispatch({type, version, revision, ...fields});
+	}
+	assert.equal(send('edit', {text}).status, 'accepted');
+	await until(() => flow.snapshot.entryStatus === 'allowed', 'entry is ready');
+	assert.equal(send('start-review').status, 'accepted');
+	await until(() => flow.snapshot.clarification?.status === 'ready', 'shortcut reaches Step 3');
+	const saved = JSON.parse(JSON.stringify(flow.exportCheckpoint()));
+	assert.equal(saved.current.current.reviewed, false, 'shortcut leaves the original input editable');
+	const restored = harness(t, async (wording, _, id) => parsed(wording, id), saved);
+	assert.equal(restored.flow.snapshot.phase, 'proposal');
+	assert.equal(restored.flow.snapshot.rewrite.proposed, text);
+	assert.equal(restored.state().status, 'resume');
+	restored.accept('resume-clarification');
+	await until(() => restored.state()?.status === 'ready', 'restored assessment is ready');
+	assert.equal(restored.state().mapping.wording, text);
+});
+
 test('direct mapping and exact typed decisions use the same assessment interface', async () => {
 	const source = 'Keep the shared link active for TBD days.';
 	const history = newHistory(source);

@@ -7,7 +7,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const { parseHTML } = require('linkedom');
 const { replaceAll } = require('./helpers/model-result.cjs');
 
-function activateExtension() {
+function activateExtension(clarifications = false) {
 	let provider, editorModule, contextMenuModule, tree, changed, clipboard;
 	const commands = new Map(), contexts = new Map(), config = new Map();
 	const search = {items: [], selection: undefined};
@@ -26,7 +26,8 @@ function activateExtension() {
 			async showInputBox() { return search.input; } },
 		workspace: {getConfiguration: () => ({ get: (key, fallback) => config.get(key) ?? fallback,
 			update: async (key,value) => { config.set(key,value); changed?.({affectsConfiguration:()=>true}); } }),
-			onDidChangeConfiguration(fn) { changed=fn; return disposable; } },
+			onDidChangeConfiguration(fn) { changed=fn; return disposable; },
+			registerTextDocumentContentProvider() { return disposable; } },
 		env: {clipboard:{writeText: async text => { clipboard = text; }}}, ConfigurationTarget: {Global:1},
 		TreeItem: class { constructor(label,collapsibleState) { Object.assign(this,{label,collapsibleState}); } },
 		TreeItemCollapsibleState: {Expanded:2,Collapsed:1,None:0},
@@ -44,6 +45,7 @@ function activateExtension() {
 			if (name === 'vscode') return vscode;
 			if (name === './review-editor') return editorModule;
 			if (name === './context-source-menu') return contextMenuModule;
+			if (name === './clarification-resources') return loadExtensionModule('../out/clarification-resources');
 			return load(name);
 		};
 		host._compile(fs.readFileSync(filename, 'utf8'), filename);
@@ -53,12 +55,13 @@ function activateExtension() {
 	contextMenuModule = loadExtensionModule('../out/context-source-menu');
 	const extension = loadExtensionModule('../out/extension');
 	const subscriptions = [];
+	const mapPrompt = async (wording, signal, id) => {
+		if (parse.pause) { parse.signal = signal; await new Promise(resolve => {parse.release = resolve;}); }
+		return require('../out/core/prompt-mapping').readPromptMapping({root_intent: 'OTHER', task_intents: ['OTHER'],
+			actions: [wording], scope: [], constraints: [], evidence: [wording], unresolved: parse.questions ?? [], needs_context: !!parse.questions?.length}, wording, id, 'parser');
+	};
 	const worker = extension.activateReview({ extensionUri: {fsPath:path.resolve(__dirname, '..')}, globalStorageUri:{fsPath:storage}, subscriptions },
-		{...require('../out/core/review-workflow').localServices, async mapPrompt(wording, signal, id) {
-			if (parse.pause) { parse.signal = signal; await new Promise(resolve => {parse.release = resolve;}); }
-			return require('../out/core/prompt-mapping').readPromptMapping({root_intent: 'OTHER', task_intents: ['OTHER'],
-				actions: [wording], scope: [], constraints: [], evidence: [wording], unresolved: parse.questions ?? [], needs_context: !!parse.questions?.length}, wording, id, 'parser');
-		}});
+		{...require('../out/core/review-workflow').localServices, mapPrompt, ...(clarifications && {stepThree:{map:mapPrompt}})});
 	return { provider, worker, tree, parse, config, contexts, commands, storage, search, get clipboard() {return clipboard;},
 		async dispose() { for (const item of subscriptions) item.dispose(); await extension.deactivate(); fs.rmSync(storage,{recursive:true,force:true}); } };
 }
@@ -79,6 +82,10 @@ function sidebar(provider, savedState, existing) {
 	const outgoing=[],delivered=[], webview=shell.view.webview;
 	if (!existing) provider.resolveWebviewView(shell.view);
 	const { window, document } = parseHTML(webview.html);
+	const listSpace = document.getElementById('recents-list-space');
+	let recentsHeight = 268, fitRecents;
+	Object.defineProperty(listSpace, 'clientHeight', {get: () => recentsHeight});
+	window.getComputedStyle = () => ({paddingTop: '8px', paddingBottom: '8px', getPropertyValue: () => '42px'});
 	const proto = window.HTMLElement.prototype;
 	const rect = { left: 0, right: 100, top: 0, bottom: 18, width: 100, height: 18 };
 	if (!proto.showPopover) {
@@ -95,7 +102,7 @@ function sidebar(provider, savedState, existing) {
 	}
 	const scripts = vm.createContext({
 		window, document, crypto: require('node:crypto').webcrypto, Event: window.Event, innerWidth: 420, innerHeight: 680,
-		ResizeObserver: class { observe() {} },
+		ResizeObserver: class { constructor(callback) { this.callback = callback; } observe(target) { if (target === listSpace) fitRecents = this.callback; } },
 		setTimeout, clearTimeout,
 		acquireVsCodeApi: () => ({
 			getState: () => state,
@@ -110,6 +117,7 @@ function sidebar(provider, savedState, existing) {
 	const fire = (id, type) => el(id).dispatchEvent(new window.Event(type, { bubbles: true, cancelable: true }));
 	return {
 		hostReceive, dispose, el, fire, outgoing, incoming, delivered,
+		resizeRecents(height) { recentsHeight = height; fitRecents(); },
 		resume() {
 			Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
 			document.dispatchEvent(new window.Event('visibilitychange'));
@@ -176,6 +184,47 @@ module.exports = async function verifySidebar() {
 		assert.equal(panel.el('focus-home').getAttribute('aria-current'), 'page');
 		assert.equal(panel.el('home-last').hidden, true);
 		assert.equal(panel.el('home-recents').hidden, true);
+		click('focus-recents');
+		await ensure(() => panel.el('recents-status').textContent === 'No drafts to continue.', 'empty Recents');
+		assert.equal(panel.el('focus-recents').getAttribute('aria-current'), 'page');
+		const rows = Array.from({length: 14}, (_, i) => ({
+			projectId: 'project', promptId: 'draft-' + i, title: 'Draft ' + (i + 1),
+			updatedAt: new Date(2026, 10, 25 - Math.floor(i / 7), 9, 14 - i).toISOString(),
+		}));
+		panel.incoming.push({type: 'recents-state', rows});
+		panel.flush();
+		const list = panel.el('recents-list');
+		assert.equal(list.children.length, 5);
+		const firstDay = list.querySelector('.recents-clock').dataset.day;
+		click('recents-all');
+		assert.equal(panel.el('recents-range').textContent, '1–6 of 14');
+		click('recents-next');
+		assert.equal(panel.el('recents-range').textContent, '7–12 of 14');
+		assert.equal(list.querySelector('.recents-clock').dataset.day, firstDay);
+		assert.notEqual(list.lastElementChild.querySelector('.recents-clock').dataset.day, firstDay);
+		click('recents-next');
+		assert.equal(panel.el('recents-range').textContent, '13–14 of 14');
+		panel.resizeRecents(184);
+		assert.equal(panel.el('recents-range').textContent, '13–14 of 14');
+		click('recents-prev');
+		assert.equal(panel.el('recents-range').textContent, '9–12 of 14');
+		list.querySelector('.recents-more').click();
+		assert.equal(list.querySelector('.recents-more').getAttribute('aria-expanded'), 'true');
+		panel.el('recents-menu').querySelector('[data-action="summarise"]').click();
+		assert.deepEqual(panel.outgoing.pop(), {type:'recents-action', action:'summarise', projectId:'project', promptId:'draft-8'});
+		panel.incoming.push({type:'recents-summary', summary:{title:'Draft 9', lines:[{label:'Objective', text:'Review a draft.'}]}});
+		panel.flush();
+		assert.equal(panel.el('recents-summary').open, true);
+		assert.equal(panel.el('recents-summary-body').querySelector('dd').textContent, 'Review a draft.');
+		panel.el('recents-summary').close();
+		list.querySelector('.recents-more').click();
+		panel.el('recents-menu').querySelector('[data-action="archive"]').click();
+		assert.deepEqual(panel.outgoing.pop(), {type:'recents-action', action:'archive', projectId:'project', promptId:'draft-8'});
+		panel.incoming.push({type:'recents-state', rows:rows.filter((_, index) => index !== 8)});
+		panel.flush();
+		assert.equal(list.firstElementChild.querySelector('.recents-title').title, 'Draft 10');
+		list.querySelector('.recents-title').click();
+		assert.deepEqual(panel.outgoing.pop(), {type:'recents-action', action:'continue', projectId:'project', promptId:'draft-9'});
 		click('focus-draft');
 		await ensure(() => panel.el('home-page').hidden, 'draft remains available from the sidebar');
 		assert.equal(panel.el('request').hidden, false);
@@ -745,5 +794,21 @@ module.exports = async function verifySidebar() {
 		panel.dispose();
 		unsubscribe();
 		await extension.dispose();
+	}
+	const ready = activateExtension(true);
+	const clarificationPanel = sidebar(ready.provider);
+	try {
+		const text = 'Please review the parser documentation today.';
+		const waitFor = (done, name) => until([clarificationPanel], done, name);
+		await waitFor(() => clarificationPanel.snapshot, 'Step 3 test sync');
+		clarificationPanel.type(text);
+		await waitFor(() => clarificationPanel.snapshot.canNext, 'Step 3 test wording');
+		clarificationPanel.fire('review', 'click');
+		await waitFor(() => !clarificationPanel.el('copy-ready-prompt').hidden, 'agent-ready copy action');
+		clarificationPanel.fire('copy-ready-prompt', 'click');
+		await waitFor(() => ready.clipboard === text, 'copy exact agent-ready wording');
+	} finally {
+		clarificationPanel.dispose();
+		await ready.dispose();
 	}
 };

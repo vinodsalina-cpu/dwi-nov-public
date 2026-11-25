@@ -208,17 +208,27 @@ export class ProjectContextService {
     checkpoint: unknown,
     title: string | undefined,
     expectedRevision: number,
+    agentReadyCopy?: string,
   ): Promise<StoredRecord> {
     const key = this.promptKey(projectId, promptId);
     const record = mutable(await this.store.read(key));
     if (!record || !isPromptValue(record.value)) throw new ProjectContextError('Prompt unavailable or corrupt');
     if (record.revision !== expectedRevision) throw new ProjectContextError('Concurrent update conflict');
+    if (agentReadyCopy !== undefined && (!agentReadyCopy.trim() || record.summary.archivedAt)) {
+      throw new ProjectContextError('A nonempty, active prompt is required to save an agent-ready copy');
+    }
+
+    const summary = this.summary(title ?? record.summary.title, record.summary);
+    if (agentReadyCopy !== undefined) summary.completed = true;
+    else if (record.value.agentReadyCopy !== undefined && JSON.stringify(record.value.checkpoint) !== JSON.stringify(checkpoint)) {
+      summary.completed = false;
+    }
 
     return this.write(
       key,
       { ...record, revision: expectedRevision },
-      this.summary(title ?? record.summary.title, record.summary),
-      { ...record.value, checkpoint: copy(checkpoint) },
+      summary,
+      { ...record.value, checkpoint: copy(checkpoint), ...(agentReadyCopy !== undefined && { agentReadyCopy }) },
     );
   }
 
@@ -229,11 +239,11 @@ export class ProjectContextService {
     }));
   }
 
-  async archivePrompt(projectId: string, promptId: string): Promise<StoredRecord> {
+  async archivePrompt(projectId: string, promptId: string, expectedRevision?: number): Promise<StoredRecord> {
     return this.updatePrompt(projectId, promptId, record => ({
       ...record,
       summary: { ...record.summary, archivedAt: this.host.now() },
-    }));
+    }), expectedRevision);
   }
 
   async restorePrompt(projectId: string, promptId: string): Promise<StoredRecord> {
@@ -243,21 +253,23 @@ export class ProjectContextService {
     });
   }
 
-  async touchPrompt(projectId: string, promptId: string): Promise<StoredRecord> {
+  async touchPrompt(projectId: string, promptId: string, expectedRevision?: number): Promise<StoredRecord> {
     return this.updatePrompt(projectId, promptId, record => ({
       ...record,
       summary: { ...record.summary, accessedAt: this.host.now() },
-    }));
+    }), expectedRevision);
   }
 
   private async updatePrompt(
     projectId: string,
     promptId: string,
     update: (record: StoredRecord) => StoredRecord,
+    expectedRevision?: number,
   ): Promise<StoredRecord> {
     const key = this.promptKey(projectId, promptId);
     const record = mutable(await this.store.read(key));
     if (!record) throw new ProjectContextError('Prompt unavailable');
+    if (expectedRevision !== undefined && record.revision !== expectedRevision) throw new ProjectContextError('Concurrent update conflict');
     const next = update(record);
     return this.write(key, record, next.summary, next.value);
   }

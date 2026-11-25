@@ -9,6 +9,7 @@ import { openContextSources } from './context-source-menu';
 import { readPanelSettings, searchableSettings, settingsGroups, settingsSections, type SettingKey } from './review-settings';
 import type { ProjectContextViews } from './project-context/vscode-views';
 import { isPromptValue } from './project-context/contracts';
+import { summarisePrompt, type PromptRef } from './project-context/prompt-recents';
 
 type PromptBinding = { projectId: string; promptId: string; revision: number };
 type PersistedBinding = { projectId: string; promptId: string };
@@ -78,6 +79,20 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		try { await task; } finally { if (queuedSave === serialized) { queuedSave = undefined; pendingSave = undefined; } }
 	};
 	const flushPrompt = async () => { clearTimeout(saveTimer); saveTimer = undefined; await saveTail; if (promptBinding) await saveNow(); };
+	const saveAgentReadyCopy = async (text: string, version: number): Promise<boolean> => {
+		const binding = promptBinding;
+		if (!binding || !projectViews) return false;
+		const checkpoint = workflow.exportCheckpoint();
+		const task = saveTail.then(async () => {
+			if (promptBinding !== binding || workflow.snapshot.version !== version) throw new Error('The draft changed. Review it before copying again.');
+			const saved = await projectViews.savePrompt(binding.projectId, binding.promptId, checkpoint, binding.revision, text);
+			binding.revision = saved.revision;
+			if (promptBinding === binding) lastSaved = JSON.stringify(checkpoint);
+		});
+		saveTail = task.catch(() => undefined);
+		await task;
+		return true;
+	};
 	const flushOrResolveConflict = async (): Promise<'ready' | 'stay' | 'scratch'> => {
 		try { await flushPrompt(); return 'ready'; } catch (error) {
 			const choice = await vscode.window.showErrorMessage(`This prompt changed elsewhere. Your current text is still available.`, 'Keep Editing', 'Copy to Scratch', 'Save as New Project Prompt');
@@ -99,8 +114,8 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		await context.workspaceState.update(BINDING_KEY, value);
 	};
 	const workflowSubscription = workflow.subscribe(changed);
-	const openPage = async (page: PanelPage, key?: SettingKey) => {
-		editor.showPage(page, {key});
+	const openPage = async (page: PanelPage, key?: SettingKey, resume?: boolean) => {
+		editor.showPage(page, {key, resume});
 		await vscode.commands.executeCommand('setContext', 'dwiNov.settingsTree', false);
 		await vscode.commands.executeCommand('setContext', 'dwiNov.projectContextOpen', false);
 		await vscode.commands.executeCommand('setContext', 'dwiNov.projectPromptsOpen', false);
@@ -121,6 +136,7 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 			return await projectViews?.homeState() ?? {canStartProjectPrompt: false};
 		},
 		async homeAction(action, lastPrompt) {
+			if (action === 'recents') { await openPage('recents'); return; }
 			if (action === 'scratch') {
 				if (promptBinding) await vscode.commands.executeCommand('dwiNov.scratch');
 				else await openPage('draft');
@@ -140,31 +156,68 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 				return;
 			}
 			if (!lastPrompt) return;
-			if (action === 'last' && !await projectViews.canOpenHomePrompt(lastPrompt)) {
+			if (!await projectViews.canOpenHomePrompt(lastPrompt)) {
 				editor.showPage('home');
 				return;
 			}
-			await vscode.commands.executeCommand('dwi.projectContext.open', {
-				projectId: lastPrompt.projectId, ...(action === 'last' ? {promptId: lastPrompt.promptId} : {recent: true}),
-			});
-		}
+			await vscode.commands.executeCommand('dwi.projectContext.open', lastPrompt);
+		},
+		async recentPrompts() {
+			await flushPrompt().catch(() => undefined);
+			return await projectViews?.workingPrompts() ?? [];
+		},
+		async recentAction(action, prompt) {
+			if (!projectViews) return;
+			if (action === 'archive') { await archivePrompt(prompt, true); return; }
+			if (action === 'continue') {
+				const generation = ++actionGeneration;
+				if (promptBinding && await flushOrResolveConflict() !== 'ready') return;
+				const record = await projectViews.readWorkingPrompt(prompt);
+				if (!record) throw new Error('This draft is no longer in Recents.');
+				if (generation !== actionGeneration) return;
+				if (promptBinding?.projectId === prompt.projectId && promptBinding.promptId === prompt.promptId && promptBinding.revision === record.revision) {
+					await openPage('draft');
+				} else await openBoundPrompt(prompt.projectId, prompt.promptId, generation, record.revision);
+				return;
+			}
+			const record = await projectViews.readWorkingPrompt(prompt);
+			if (!record) throw new Error('This draft is no longer in Recents.');
+			return summarisePrompt(record.summary.title, record.value);
+		},
+		saveAgentReadyCopy,
 	});
 	if (projectViews) editor.showPage('home');
-	const openBoundPrompt = async (projectId: string, promptId: string, expectedGeneration: number) => {
+	const openBoundPrompt = async (projectId: string, promptId: string, expectedGeneration: number, recentRevision?: number) => {
 		if (!projectViews || expectedGeneration !== actionGeneration || !await projectViews.verifyOwningProject(projectId) || expectedGeneration !== actionGeneration) return;
 		const record = await projectViews.readPrompt(projectId, promptId);
 		if (expectedGeneration !== actionGeneration || !record || !isPromptValue(record.value)) return;
+		if (recentRevision !== undefined && record.revision !== recentRevision) throw new Error('The saved draft changed. Refresh Recents and open it again.');
 		// Touch before binding so payload and revision always come from one authoritative read.
-		const selected = record.recovered ? record : await projectViews.touchPrompt(projectId, promptId);
+		const selected = record.recovered ? record : await projectViews.touchPrompt(projectId, promptId, recentRevision);
 		if (expectedGeneration !== actionGeneration || !selected || !isPromptValue(selected.value)) return;
 		const checkpoint = selected.value.checkpoint ?? null;
 		hydrating = true;
 		if (checkpoint !== null && !workflow.restoreCheckpoint(checkpoint)) { hydrating = false; throw new Error('Saved prompt is invalid; the current review was kept.'); }
 		if (checkpoint === null) workflow.restoreCheckpoint(null);
 		await persistBinding({projectId, promptId, revision: selected.revision});
-		lastSaved = JSON.stringify(checkpoint); hydrating = false;
+		lastSaved = JSON.stringify(workflow.exportCheckpoint()); hydrating = false;
 		await context.workspaceState.update('dwi.projectContext.activeProject', projectId);
-		await openPage('draft');
+		await openPage('draft', undefined, recentRevision !== undefined);
+	};
+	const archivePrompt = async (prompt: PromptRef, fromRecents = false) => {
+		if (!projectViews) return;
+		const {projectId, promptId} = prompt;
+		const binding = promptBinding?.projectId === projectId && promptBinding.promptId === promptId ? promptBinding : undefined;
+		if (binding && await flushOrResolveConflict() !== 'ready') return;
+		const working = fromRecents ? await projectViews.readWorkingPrompt(prompt) : undefined;
+		if (fromRecents && !working) throw new Error('This draft is no longer in Recents.');
+		await projectViews.archivePrompt(projectId, promptId, binding?.revision ?? working?.revision);
+		if (binding && promptBinding === binding) {
+			++actionGeneration;
+			workflow.cancel(); await persistBinding();
+			hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; lastSaved = '';
+			if (!fromRecents) await openPage('draft');
+		}
 	};
 	const createProjectPrompt = async (projectId: string, title: string, checkpoint?: unknown) => {
 		if (!projectViews) throw new Error('Project Context is not active.');
@@ -188,6 +241,7 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		vscode.commands.registerCommand('dwiNov.searchSettings', async () => { const selection = await vscode.window.showQuickPick(searchableSettings, {placeHolder: 'Filter settings by key or path', matchOnDescription: true}); if (selection) await openPage(selection.page, selection.key); }),
 		vscode.commands.registerCommand('dwiNov.open', async () => { ++actionGeneration; await safe('Could not open Dwi Nov', async () => { await openPage('draft'); }); }),
 		vscode.commands.registerCommand('dwiNov.openHome', async () => { ++actionGeneration; await safe('Could not open Home', async () => { await openPage('home'); }); }),
+		vscode.commands.registerCommand('dwiNov.openRecents', async () => { ++actionGeneration; await safe('Could not open Recents', async () => { await openPage('recents'); }); }),
 	];
 	if (projectViews) subscriptions.push(
 		vscode.workspace.onDidChangeWorkspaceFolders(() => { const gen = ++actionGeneration; void safe('Could not reconcile project context', async () => { await reconcile(); if (promptBinding && !await projectViews.verifyOwningProject(promptBinding.projectId) && gen === actionGeneration) { const result = await flushOrResolveConflict(); workflow.cancel(); await persistBinding(); if (result !== 'scratch') { hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; } } }); }),
@@ -223,16 +277,21 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 			if (!promptId || generation !== actionGeneration) return;
 			await openBoundPrompt(projectId, promptId, generation);
 		})),
-		...(['complete', 'archive', 'restore'] as const).map(action => vscode.commands.registerCommand(`dwi.projectContext.${action}`, (node: {projectId?: string; promptId?: string}) => safe(`Could not ${action} prompt`, async () => {
+		vscode.commands.registerCommand('dwi.projectContext.copyFinal', (node?: PromptRef) => safe('Could not copy agent-ready prompt', async () => {
+			if (!node?.projectId || !node.promptId) return;
+			const record = await projectViews.readPrompt(node.projectId, node.promptId);
+			if (!record || !isPromptValue(record.value) || !record.value.agentReadyCopy) throw new Error('This prompt has no saved agent-ready copy.');
+			await vscode.env.clipboard.writeText(record.value.agentReadyCopy);
+		})),
+		vscode.commands.registerCommand('dwi.projectContext.archive', (node?: PromptRef) => safe('Could not archive prompt', async () => {
+			if (node?.projectId && node.promptId) await archivePrompt(node);
+		})),
+		...(['complete', 'restore'] as const).map(action => vscode.commands.registerCommand(`dwi.projectContext.${action}`, (node: {projectId?: string; promptId?: string}) => safe(`Could not ${action} prompt`, async () => {
 			if (!node?.projectId || !node.promptId) return;
 			const active = promptBinding?.projectId === node.projectId && promptBinding.promptId === node.promptId;
 			if (active && await flushOrResolveConflict() !== 'ready') return;
-			let updated;
-			if (action === 'complete') updated = await projectViews.markComplete(node.projectId, node.promptId);
-			else if (action === 'archive') updated = await projectViews.archivePrompt(node.projectId, node.promptId);
-			else updated = await projectViews.restorePrompt(node.projectId, node.promptId);
-			if (active && action === 'archive') { ++actionGeneration; workflow.cancel(); await persistBinding(); hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; lastSaved = ''; await openPage('draft'); }
-			else if (active && updated) promptBinding!.revision = updated.revision;
+			const updated = await (action === 'complete' ? projectViews.markComplete(node.projectId, node.promptId) : projectViews.restorePrompt(node.projectId, node.promptId));
+			if (active && promptBinding?.projectId === node.projectId && promptBinding.promptId === node.promptId) promptBinding.revision = updated.revision;
 		}))),
 		vscode.commands.registerCommand('dwi.projectContext.select', (node?: {projectId?: string}) => safe('Could not select project', async () => {
 			const generation = ++actionGeneration; if (promptBinding && await flushOrResolveConflict() !== 'ready') return;

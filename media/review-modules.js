@@ -7,6 +7,7 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 	let page = 'draft', settings = {enabled: false, source: 'none', fontSize: 0};
 	let id, token = 0, oldest, copyTimer, settingPending = false, initialized = false;
 	const send = (type, fields = {}) => vscode.postMessage({type, ...fields});
+	const recents = createPromptRecents(send);
 	const recording = () => settings.enabled && settings.source === 'markov';
 	function updateInfo() {
 		const value = getInfo();
@@ -63,20 +64,23 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 		$('home-new-label').textContent = canStartProjectPrompt ? 'New project prompt' : 'Initialize Project';
 		newPrompt.disabled = false;
 	}
-	function navigate({page: next, id: stepId, key}, focus = true) {
+	function navigate({page: next, id: stepId, key, resume}, focus = true) {
 		if (info.matches(':popover-open')) info.hidePopover();
 		if ($('history-panel').matches(':popover-open')) $('history-panel').hidePopover();
 		closeTools(); resetLogs();
+		if (page === 'recents') recents.leave();
 		page = next;
 		const detail = page === 'editor-settings' || page === 'logging-settings';
 		document.querySelector('.sheet').hidden = page !== 'draft';
 		$('home-page').hidden = page !== 'home';
+		$('recents-page').hidden = page !== 'recents';
 		$('settings-page').hidden = !detail;
 		updateLogButton();
 		$('logs-page').hidden = page !== 'logs';
-		for (const [button, selected] of [['focus-home',page === 'home'],['focus-draft',page === 'draft'],['open-settings',detail],['open-logs',page === 'logs']]) {
+		for (const [button, selected] of [['focus-home',page === 'home'],['focus-recents',page === 'recents'],['focus-draft',page === 'draft'],['open-settings',detail],['open-logs',page === 'logs']]) {
 			if (selected) $(button).setAttribute('aria-current','page'); else $(button).removeAttribute('aria-current');
 		}
+		if (page === 'recents') recents.open(focus);
 		if (page === 'home') {
 			homeStatus.textContent = '';
 			$('home-last').hidden = $('home-recents').hidden = newPrompt.disabled = true;
@@ -96,11 +100,15 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 			} else if (control) control.focus();
 			else if (focus) $('settings-back').focus();
 		}
-		if (page === 'draft' && focus) focusDraft();
+		if (page === 'draft' && focus) focusDraft(resume);
 	}
 	$('focus-home').addEventListener('click', () => {
 		if (page === 'home') navigate({page: 'home'}, false);
 		else send('panel-page', {page: 'home'});
+	});
+	$('focus-recents').addEventListener('click', () => {
+		if (page === 'recents') send('recents-state');
+		else send('panel-page', {page: 'recents'});
 	});
 	for (const [button, action] of [['home-open-last', 'last'], ['home-new-prompt', 'new'], ['home-scratch', 'scratch'], ['home-recents', 'recents']]) {
 		$(button).addEventListener('click', () => {
@@ -169,12 +177,15 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 			applySettings(state.settings);
 			if (page !== state.page || (!initialized && (state.id || state.key))) navigate(state,false);
 			else if (page === 'home') send('home-state');
+			else if (page === 'recents') send('recents-state');
 			initialized = true;
 		},
 		receive(data) {
 			switch (data?.type) {
 				case 'panel-page': navigate(data); break;
 				case 'home-state': if (page === 'home') showHome(data.state); break;
+				case 'recents-state': if (page === 'recents') recents.update(data.rows); break;
+				case 'recents-summary': if (page === 'recents') recents.summarise(data.summary); break;
 				case 'panel-settings': settingPending = false; applySettings(data.settings); break;
 				case 'id-copied':
 					if (getInfo()?.id === data.id) {
@@ -198,6 +209,8 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 						homeStatus.textContent = 'Could not load Home.';
 					}
 					else if (page === 'home' && data.action === 'home-action') homeStatus.textContent = 'Could not complete this action.';
+					else if (page === 'recents' && data.action === 'recents-state') recents.error('Could not load Recents.');
+					else if (page === 'recents' && data.action === 'recents-action') recents.error('Could not complete the action. Reopen Recents to refresh the draft list.');
 					else if (id && data.token === token) { $('log-status').textContent = 'Could not read this log.'; $('log-more').disabled = false; }
 					else if (data.action === 'copy-step-id') copy.title = 'Could not copy ID';
 					break;

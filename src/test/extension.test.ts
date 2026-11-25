@@ -22,6 +22,7 @@ suite('Dwi Nov extension', () => {
 		const commands = await vscode.commands.getCommands(true);
 		assert.ok(commands.includes('dwiNov.open'), 'Open command should be registered');
 		assert.ok(commands.includes('dwiNov.openHome'), 'Home command should be registered');
+		assert.ok(commands.includes('dwiNov.openRecents'), 'Recents command should be registered');
 		assert.ok(extension.packageJSON.activationEvents.includes('onStartupFinished'), 'Home activates at startup');
 		assert.ok(commands.includes('dwiNov.contextSources'), 'Context Sources should be registered');
 		for (const command of ['dwi.projectContext.initialize', 'dwi.projectContext.new', 'dwi.projectContext.open', 'dwi.projectContext.complete', 'dwi.projectContext.archive', 'dwi.projectContext.restore', 'dwi.projectContext.reviewContext']) {
@@ -167,5 +168,29 @@ suite('Dwi Nov extension', () => {
 		assert.equal(snapshot.text, text);
 		stored = await views.readPrompt(projectId, promptId);
 		assert.equal((stored?.value as {checkpoint?: {current?: {current?: {text?: string}}}} | undefined)?.checkpoint?.current?.current?.text, text, 'restored checkpoint retains the edited prompt');
+		assert.ok(stored);
+		const originalCheckpoint = (stored.value as {checkpoint: unknown}).checkpoint;
+		const older = await views.workingPrompts();
+		assert.equal(older.length, 1);
+		for (let index = 0; index < 13; index++) {
+			await views.createPrompt(projectId, 'Recent draft ' + (index + 1), originalCheckpoint);
+		}
+		const all = await views.workingPrompts();
+		assert.equal(all.length, 14);
+		await views.touchPrompt(projectId, promptId);
+		assert.deepEqual(await views.workingPrompts(), all, 'reading a draft does not change saved order');
+		const hidden = all.find(item => item.promptId !== promptId)!;
+		await views.hideRecent(projectId, hidden.promptId);
+		assert.equal((await views.workingPrompts()).length, 13);
+		const scratch = await views.createPrompt(projectId, 'Empty');
+		assert.ok(scratch);
+		assert.equal((await views.workingPrompts()).length, 13);
+		const exact = 'A durable prompt for the agent.\n\nInclude only the requested context.\n';
+		const current = await views.readPrompt(projectId, promptId);
+		assert.ok(current);
+		await views.savePrompt(projectId, promptId, originalCheckpoint, current.revision, exact);
+		assert.equal((await views.workingPrompts()).length, 12);
+		await vscode.commands.executeCommand('dwi.projectContext.copyFinal', {projectId, promptId});
+		assert.equal(await vscode.env.clipboard.readText(), exact);
 	});
 });
