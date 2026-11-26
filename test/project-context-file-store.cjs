@@ -51,7 +51,7 @@ describe('FileRecordStore', () => {
 	it('checks legacy copy provenance across edits and manual completion', async () => fixture(async root => {
 		const {ProjectContextService} = require('../out/project-context/service');
 		const store = new FileRecordStore(root);
-		const service = new ProjectContextService(store, {});
+		const service = new ProjectContextService(store, {now: () => new Date().toISOString()});
 		const old = {schemaVersion: 1, checkpoint: {text: 'first'}};
 		const final = {...old, agentReadyCopy: 'Exact final wording'};
 		const edited = {...final, checkpoint: {text: 'revised'}};
