@@ -210,6 +210,8 @@ class MemoryStore {
     ),
     /Concurrent update conflict/,
   );
+  await assert.rejects(() => secondWindow.markComplete(projectId, firstPrompt.key.promptId, true, staleEditorRevision), /Concurrent update conflict/);
+  await assert.rejects(() => secondWindow.restorePrompt(projectId, firstPrompt.key.promptId, staleEditorRevision), /Concurrent update conflict/);
   const afterStaleEdit = await firstWindow.readPrompt(projectId, firstPrompt.key.promptId);
   assert.deepEqual(afterStaleEdit.value.checkpoint, { state: 2 });
   assert.equal(afterStaleEdit.summary.title, 'Prompt one');

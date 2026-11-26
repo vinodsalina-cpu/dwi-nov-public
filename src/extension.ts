@@ -308,10 +308,13 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		})),
 		...(['complete', 'restore'] as const).map(action => vscode.commands.registerCommand(`dwi.projectContext.${action}`, (node: {projectId?: string; promptId?: string}) => safe(`Could not ${action} prompt`, async () => {
 			if (!node?.projectId || !node.promptId) return;
-			const active = promptBinding?.projectId === node.projectId && promptBinding.promptId === node.promptId;
-			if (active && await flushOrResolveConflict() !== 'ready') return;
-			const updated = await (action === 'complete' ? projectViews.markComplete(node.projectId, node.promptId) : projectViews.restorePrompt(node.projectId, node.promptId));
-			if (active && promptBinding?.projectId === node.projectId && promptBinding.promptId === node.promptId) promptBinding.revision = updated.revision;
+			const binding = promptBinding?.projectId === node.projectId && promptBinding.promptId === node.promptId ? promptBinding : undefined;
+			if (binding && (await flushOrResolveConflict() !== 'ready' || promptBinding !== binding)) return;
+			const revision = binding?.revision;
+			const updated = action === 'complete'
+				? await projectViews.markComplete(node.projectId, node.promptId, revision)
+				: await projectViews.restorePrompt(node.projectId, node.promptId, revision);
+			if (binding && promptBinding === binding && binding.revision === revision) binding.revision = updated.revision;
 		}))),
 		vscode.commands.registerCommand('dwi.projectContext.select', (node?: {projectId?: string}) => safe('Could not select project', async () => {
 			const generation = ++actionGeneration; if (promptBinding && await flushOrResolveConflict() !== 'ready') return;

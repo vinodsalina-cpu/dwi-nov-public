@@ -504,9 +504,9 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 	async touchPrompt(projectId: string, promptId: string, expectedRevision?: number) { const { service } = await this.requireProject(projectId, true); const value = await service.touchPrompt(projectId, promptId, expectedRevision); await this.rememberPrompt(projectId, promptId); await this.refresh(); return value; }
 	async listPrompts(projectId: string) { const { service } = await this.requireProject(projectId); return service.listPrompts(projectId); }
 	async listRecentPrompts(projectId: string) { const { service } = await this.requireProject(projectId); return service.listRecents(projectId, RECENT_LIMIT); }
-	async markComplete(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.markComplete(projectId, promptId); await this.refresh(); return value; }
+	async markComplete(projectId: string, promptId: string, expectedRevision?: number) { const { service } = await this.requireProject(projectId, true); const value = await service.markComplete(projectId, promptId, true, expectedRevision); await this.refresh(); return value; }
 	async archivePrompt(projectId: string, promptId: string, expectedRevision?: number) { const { service } = await this.requireProject(projectId, true); const value = await service.archivePrompt(projectId, promptId, expectedRevision); await this.refresh(); return value; }
-	async restorePrompt(projectId: string, promptId: string) { const { service } = await this.requireProject(projectId, true); const value = await service.restorePrompt(projectId, promptId); await this.refresh(); return value; }
+	async restorePrompt(projectId: string, promptId: string, expectedRevision?: number) { const { service } = await this.requireProject(projectId, true); const value = await service.restorePrompt(projectId, promptId, expectedRevision); await this.refresh(); return value; }
 	async readProject(projectId: string) { const { service } = await this.requireProject(projectId); return service.readProject(projectId); }
 	async savePrompt(projectId: string, promptId: string, checkpoint: unknown, expectedRevision: number, agentReadyCopy?: string) {
 		const {service} = await this.requireProject(projectId, true);

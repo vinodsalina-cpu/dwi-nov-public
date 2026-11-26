@@ -232,11 +232,11 @@ export class ProjectContextService {
     );
   }
 
-  async markComplete(projectId: string, promptId: string, completed = true): Promise<StoredRecord> {
+  async markComplete(projectId: string, promptId: string, completed = true, expectedRevision?: number): Promise<StoredRecord> {
     return this.updatePrompt(projectId, promptId, record => ({
       ...record,
       summary: { ...record.summary, completed },
-    }));
+    }), expectedRevision);
   }
 
   async archivePrompt(projectId: string, promptId: string, expectedRevision?: number): Promise<StoredRecord> {
@@ -246,11 +246,11 @@ export class ProjectContextService {
     }), expectedRevision);
   }
 
-  async restorePrompt(projectId: string, promptId: string): Promise<StoredRecord> {
+  async restorePrompt(projectId: string, promptId: string, expectedRevision?: number): Promise<StoredRecord> {
     return this.updatePrompt(projectId, promptId, record => {
       const { archivedAt: _archivedAt, ...summary } = record.summary;
       return { ...record, summary };
-    });
+    }, expectedRevision);
   }
 
   async touchPrompt(projectId: string, promptId: string, expectedRevision?: number): Promise<StoredRecord> {
