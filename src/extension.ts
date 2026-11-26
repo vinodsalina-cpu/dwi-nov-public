@@ -39,7 +39,7 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function activateReview(context: vscode.ExtensionContext, services: ReviewServices, options: {headless?: boolean; projectContext?: boolean} = {}) {
-	const projectViews = options.projectContext ? new (require('./project-context/vscode-views') as typeof import('./project-context/vscode-views')).ProjectContextViews(context) : undefined;
+	const projectViews = options.projectContext ? new (require('./project-context/vscode-views') as typeof import('./project-context/vscode-views')).ProjectContextViews(context, beforeSelectProject) : undefined;
 	projectContext = projectViews;
 	const configuration = () => vscode.workspace.getConfiguration('dwiNov');
 	let prefs = readPanelSettings(configuration());
@@ -114,6 +114,20 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		const value: PersistedBinding | undefined = binding && {projectId: binding.projectId, promptId: binding.promptId};
 		await context.workspaceState.update(BINDING_KEY, value);
 	};
+	async function beforeSelectProject(projectId: string): Promise<boolean> {
+		const generation = ++actionGeneration;
+		const binding = promptBinding;
+		if (!binding || binding.projectId === projectId) return true;
+		const result = await flushOrResolveConflict();
+		if (result !== 'ready' || generation !== actionGeneration || binding !== promptBinding) return false;
+		if (JSON.stringify(workflow.exportCheckpoint()) !== lastSaved) return false;
+		const detached = persistBinding();
+		workflow.cancel();
+		workflow.restoreCheckpoint(null);
+		lastSaved = '';
+		await detached;
+		return generation === actionGeneration;
+	}
 	const workflowSubscription = workflow.subscribe(changed);
 	const openPage = async (page: PanelPage, key?: SettingKey, resume?: boolean) => {
 		editor.showPage(page, {key, resume});
@@ -290,7 +304,7 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 			await vscode.commands.executeCommand('setContext', 'dwiNov.projectPromptsOpen', true);
 			await vscode.commands.executeCommand('dwi.projectPrompts.focus');
 		}),
-		vscode.commands.registerCommand('dwi.projectContext.initialize', () => safe('Could not initialize project', async () => { const id = await projectViews.initialize(); if (id) { await context.workspaceState.update('dwi.projectContext.activeProject', id); await openProjectContext(); } return id; })),
+		vscode.commands.registerCommand('dwi.projectContext.initialize', () => safe('Could not initialize project', async () => { const id = await projectViews.initialize(); if (id) await openProjectContext(); return id; })),
 		vscode.commands.registerCommand('dwi.projectContext.new', () => safe('Could not create prompt', async () => {
 			const generation = ++actionGeneration; if (promptBinding && await flushOrResolveConflict() !== 'ready') return;
 			const projectId = await projectViews.getActiveProjectId(); if (!projectId || generation !== actionGeneration || !await projectViews.verifyOwningProject(projectId)) return;
@@ -332,11 +346,11 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 			if (binding && promptBinding === binding && binding.revision === revision) binding.revision = updated.revision;
 		}))),
 		vscode.commands.registerCommand('dwi.projectContext.select', (node?: {projectId?: string}) => safe('Could not select project', async () => {
-			const generation = ++actionGeneration; if (promptBinding && await flushOrResolveConflict() !== 'ready') return;
-			const projectId = await projectViews.selectProject(node?.projectId); if (!projectId || generation !== actionGeneration) return;
-			await context.workspaceState.update('dwi.projectContext.activeProject', projectId);
-			if (promptBinding && promptBinding.projectId !== projectId) { workflow.cancel(); await persistBinding(); hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; lastSaved = ''; await openPage('draft'); }
+			const previous = promptBinding;
+			const projectId = await projectViews.selectProject(node?.projectId);
+			if (!projectId) return;
 			if (!node) await openProjectContext();
+			else if (previous && previous.projectId !== projectId && !promptBinding) await openPage('draft');
 			return projectId;
 		})),
 		vscode.commands.registerCommand('dwi.projectContext.reviewContext', () => safe('Could not review project context', async () => projectViews.reviewContext())),

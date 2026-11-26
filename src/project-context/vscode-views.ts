@@ -38,7 +38,8 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 	private readonly gitApi?: { repositories: readonly { rootUri: vscode.Uri; state: { onDidChange: vscode.Event<void>; HEAD?: { name?: string; commit?: string } } }[]; onDidOpenRepository?: vscode.Event<{ rootUri: vscode.Uri; state: { onDidChange: vscode.Event<void>; HEAD?: { name?: string; commit?: string } } }> };
 	private refreshing?: Promise<void>;
 
-	constructor(private readonly context: vscode.ExtensionContext) {
+	constructor(private readonly context: vscode.ExtensionContext,
+		private readonly beforeSelectProject?: (projectId: string) => Promise<boolean>) {
 		this.store = new FileRecordStore(vscode.Uri.joinPath(context.globalStorageUri, 'project-context').fsPath);
 		this.gitApi = this.getGitApi();
 		this.subscriptions.push(
@@ -197,10 +198,8 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		if (!name.trim()) throw new Error('Enter a project name.');
 		const identity = { ...root, name: name.trim() };
 		const record = await this.service(identity).initialize();
-		this.selectedProjectId = record.key.projectId;
 		await this.context.globalState.update(RECENT_PROJECTS_KEY, (this.context.globalState.get<string[]>(RECENT_PROJECTS_KEY, [])).filter(id => id !== record.key.projectId));
-		await this.refresh();
-		return record.key.projectId;
+		return this.selectProject(record.key.projectId);
 	}
 
 	async getActiveProjectId(): Promise<string | undefined> {
@@ -228,7 +227,11 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		const entry = this.entries.find(item => item.id === projectId);
 		if (!entry) throw new Error('Project is not registered.');
 		if (!entry.available || !entry.root || !await this.verifyOwningProject(projectId)) throw new Error('The registered checkout is unavailable or has changed identity.');
-		this.selectedProjectId = projectId; await this.context.workspaceState.update('dwi.projectContext.activeProject', projectId); this.changed.fire(undefined); return projectId;
+		if (this.beforeSelectProject && !await this.beforeSelectProject(projectId)) return;
+		this.selectedProjectId = projectId;
+		await this.context.workspaceState.update('dwi.projectContext.activeProject', projectId);
+		this.changed.fire(undefined);
+		return projectId;
 	}
 
 	async verifyOwningProject(projectId: string): Promise<boolean> {
@@ -266,8 +269,7 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 	async linkProject(rootId: string, name: string) {
 		const root = (await resolveWorkspaceRoots()).find(item => item.identity === rootId);
 		if (!root || !name.trim() || name.length > 300 || hasObviousSecret(name)) throw new Error('Choose a workspace folder and enter a project name.');
-		const id = await this.initializeRoot(root.uri, name);
-		if (id) await this.selectProject(id);
+		return this.initializeRoot(root.uri, name);
 	}
 
 	async updateSetup(projectId: string, revision: number, operation: unknown) {
