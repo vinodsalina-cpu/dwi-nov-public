@@ -203,19 +203,25 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 							if (this.route.page === 'recents') await showListing('recents');
 							return;
 						case 'recents-action': {
-							const {action, projectId, promptId} = message;
-							if (this.route.page !== 'recents' || recentActionPending ||
+							const {action, projectId, promptId, token} = message;
+							if (this.route.page !== 'recents' || !Number.isSafeInteger(token) ||
 								(action !== 'continue' && action !== 'summarise' && action !== 'archive')) return;
-							const prompt = recentPrompts.find(row => row.projectId === projectId && row.promptId === promptId);
-							if (!prompt) throw new Error('This draft is no longer in Recents.');
+							if (recentActionPending) {
+								post({type: 'recents-result', token, error: 'Another draft action is still running. Try again when it finishes.'});
+								return;
+							}
 							recentActionPending = true;
+							let summary: PromptSummary | void;
 							try {
-								const summary = await panels.recentAction(action, prompt);
-								if (this.route.page === 'recents') {
-									if (summary) post({type: 'recents-summary', summary});
-									else await showListing('recents');
-								}
+								const prompt = recentPrompts.find(row => row.projectId === projectId && row.promptId === promptId);
+								if (!prompt) throw new Error('This draft is no longer in Recents.');
+								summary = await panels.recentAction(action, prompt);
+							} catch (error) {
+								post({type: 'recents-result', token, error: error instanceof Error ? error.message : 'Could not complete the action.'});
+								return;
 							} finally { recentActionPending = false; }
+							post({type: 'recents-result', token, summary});
+							if (!summary && this.route.page === 'recents') await showListing('recents');
 							return;
 						}
 						case 'panel-setting': {

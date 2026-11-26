@@ -8,7 +8,8 @@ function createPromptRecents(send) {
 	const summary = $('recents-summary'), summaryBody = $('recents-summary-body');
 	const formatter = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
 	const recentLimit = 5;
-	let rows = [], capacity = 6, pageNumber = 0, all = false, pending = false;
+	let rows = [], capacity = 6, pageNumber = 0, all = false;
+	let nextToken = 0, pending;
 	let anchor, selected;
 
 	function element(tag, className, text) {
@@ -50,9 +51,9 @@ function createPromptRecents(send) {
 
 	function action(actionName, row) {
 		if (pending) return;
-		pending = true;
+		pending = ++nextToken;
 		status.textContent = '';
-		send('recents-action', {action: actionName, projectId: row.projectId, promptId: row.promptId});
+		send('recents-action', {action: actionName, projectId: row.projectId, promptId: row.promptId, token: pending});
 	}
 
 	function makeRow(row) {
@@ -157,7 +158,7 @@ function createPromptRecents(send) {
 
 	return {
 		open(focus) {
-			pending = false; all = false; pageNumber = 0; rows = [];
+			pending = undefined; all = false; pageNumber = 0; rows = [];
 			status.textContent = 'Loading…';
 			fit(); render();
 			if (focus) heading.focus();
@@ -173,17 +174,19 @@ function createPromptRecents(send) {
 				return row.projectId === next.projectId && row.promptId === next.promptId && row.updatedAt === next.updatedAt && row.title === next.title;
 			});
 			rows = items;
-			if (!background) pending = false;
 			status.textContent = saveWarning ?? (rows.length ? '' : 'No drafts to continue.');
 			if (!sameRows) render(true);
 		},
-		summarise(data) {
-			pending = false;
+		finish({token, summary: data, error}) {
+			if (pending === undefined || token !== pending) return;
+			pending = undefined;
+			if (error) { status.textContent = error; return; }
+			if (!data) return;
 			$('recents-summary-title').textContent = data.title;
 			summaryBody.replaceChildren(...data.lines.flatMap(line =>
 				[element('dt', undefined, line.label), element('dd', undefined, line.text)]));
 			summary.showModal();
 		},
-		error(message) { pending = false; status.textContent = message; }
+		error(message) { status.textContent = message; }
 	};
 }

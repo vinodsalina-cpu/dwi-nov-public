@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   ApprovedContext,
   CheckoutIdentity,
@@ -33,6 +34,20 @@ export type ProjectContextHost = {
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const stableId = (key: string): string => `project-${key}`;
+
+// Slash selections steer work, while the reviewed wording, mapping and attached sources
+// determine whether the saved completion still applies. Only ignore the two tag locations
+// in the versioned checkpoint. Unknown formats retain their full comparison.
+function reviewedCheckpoint(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || !('schemaVersion' in value) || value.schemaVersion !== 1 ||
+      !('branches' in value) || !Array.isArray(value.branches)) return value;
+  const { tags: _tags, ...checkpoint } = value as Record<string, unknown>;
+  return { ...checkpoint, branches: value.branches.map((branch: unknown) => {
+    if (!branch || typeof branch !== 'object' || !('tags' in branch)) return branch;
+    const { tags: _branchTags, ...reviewed } = branch;
+    return reviewed;
+  }) };
+}
 
 function readable(record: StoredRecord | undefined): StoredRecord | undefined {
   if (!record) return undefined;
@@ -220,13 +235,12 @@ export class ProjectContextService {
     }
 
     const summary = this.summary(title ?? record.summary.title, record.summary);
-    const changed = JSON.stringify(record.value.checkpoint) !== JSON.stringify(checkpoint);
     const value = { ...record.value, checkpoint: copy(checkpoint) };
     if (agentReadyCopy !== undefined) {
       summary.completed = true;
       value.agentReadyCopy = agentReadyCopy;
       value.agentReadyCopyCurrent = true;
-    } else if (changed) {
+    } else if (!isDeepStrictEqual(reviewedCheckpoint(record.value.checkpoint), reviewedCheckpoint(value.checkpoint))) {
       if (summary.completed) summary.completed = false;
       if (value.agentReadyCopy !== undefined) value.agentReadyCopyCurrent = false;
     }
@@ -253,7 +267,7 @@ export class ProjectContextService {
       const previous = await this.store.readRevision(current.key, current.revision - 1);
       if (!previous || !isPromptValue(previous.value)) return;
       if (previous.value.agentReadyCopy !== text) return text;
-      if (JSON.stringify(previous.value.checkpoint) !== JSON.stringify(current.value.checkpoint)) {
+      if (!isDeepStrictEqual(reviewedCheckpoint(previous.value.checkpoint), reviewedCheckpoint(current.value.checkpoint))) {
         return current.summary.completed ? text : undefined;
       }
       if (current.summary.completed && !previous.summary.completed && current.summary.updatedAt !== previous.summary.updatedAt) return text;
@@ -264,10 +278,10 @@ export class ProjectContextService {
   }
 
   async markComplete(projectId: string, promptId: string, completed = true, expectedRevision?: number): Promise<StoredRecord> {
-    return this.updatePrompt(projectId, promptId, record => ({
-      ...record,
-      summary: { ...record.summary, completed },
-    }), expectedRevision);
+    return this.updatePrompt(projectId, promptId, record => {
+      if (record.summary.archivedAt) throw new ProjectContextError('Restore this archived prompt before changing its completion');
+      return { ...record, summary: { ...record.summary, completed } };
+    }, expectedRevision);
   }
 
   async archivePrompt(projectId: string, promptId: string, expectedRevision?: number): Promise<StoredRecord> {

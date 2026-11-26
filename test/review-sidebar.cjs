@@ -154,7 +154,77 @@ async function until(sides, done, description) {
 	assert.fail('Sidebar did not reach ' + description);
 }
 
+async function verifyRecentsTiming() {
+	const extension = activateExtension();
+	const host = extension.provider;
+	const row = promptId => ({projectId: 'project', promptId, title: promptId, updatedAt: '2026-11-25T12:00:00Z'});
+	const reads = [], actions = [];
+	let notify;
+	host.panels.onDidChangeListings = listener => { notify = listener; return {dispose() {}}; };
+	host.panels.recentPrompts = () => new Promise((resolve, reject) => reads.push({
+		finish: ids => resolve({rows: ids.map(row)}), reject
+	}));
+	host.panels.recentAction = (action, prompt) => new Promise((resolve, reject) => {
+		actions.push({action, id: prompt.promptId, resolve, reject});
+	});
+	const panel = sidebar(host);
+	const settle = async () => { await delay(0); panel.flush(); };
+	const title = () => panel.el('recents-list').querySelector('.recents-title');
+	const archive = () => {
+		panel.el('recents-list').querySelector('.recents-more').click();
+		panel.el('recents-menu').querySelector('[data-action="archive"]').click();
+		panel.flush();
+	};
+	try {
+		panel.flush(); panel.fire('focus-recents', 'click'); panel.flush();
+		reads.at(-1).finish(['a','b','c']); await settle();
+		for (const [first, second, backgroundFirst] of [['a','b',true], ['b','c',false]]) {
+			archive();
+			const action = actions.at(-1), count = actions.length;
+			assert.deepEqual([action.action, action.id], ['archive', first]);
+			notify(); reads.at(-1).reject(new Error('read failed')); await settle();
+			assert.match(panel.el('recents-status').textContent, /Could not load/);
+			void panel.hostReceive({type: 'recents-state'});
+			reads.at(-1).finish([first,second,'d']); await settle();
+			title().click(); panel.flush();
+			assert.equal(actions.length, count, 'reading rows or failing to read them must not complete an action');
+			action.resolve(); await settle();
+			const foreground = reads.at(-1);
+			notify();
+			const background = reads.at(-1);
+			assert.notEqual(foreground, background);
+			if (backgroundFirst) { background.finish([second,'c']); await settle(); foreground.finish([first,second]); }
+			else { foreground.finish([first,second]); await settle(); background.finish([second,'d']); }
+			await settle();
+			assert.equal(title().title, second, 'late foreground data cannot restore an archived row');
+		}
+
+		title().click(); panel.flush();
+		assert.deepEqual([actions.at(-1).action,actions.at(-1).id], ['continue','c']);
+		actions.at(-1).reject(new Error('Checkout unavailable')); await settle();
+		assert.equal(panel.el('recents-status').textContent, 'Checkout unavailable');
+		panel.el('recents-list').querySelector('.recents-more').click();
+		panel.el('recents-menu').querySelector('[data-action="summarise"]').click(); panel.flush();
+		const old = actions.at(-1);
+		assert.equal(old.action, 'summarise');
+		panel.fire('focus-draft','click'); panel.flush();
+		panel.fire('focus-recents','click'); panel.flush();
+		reads.at(-1).finish(['c']); await settle();
+		title().click(); panel.flush();
+		assert.match(panel.el('recents-status').textContent, /still running/);
+		old.resolve({title:'Old visit', lines:[]}); await settle();
+		assert.ok(!panel.el('recents-summary').open, 'an old summary cannot open on a later visit');
+		title().click(); panel.flush();
+		assert.equal(actions.at(-1).action,'continue','the later visit can retry');
+		actions.at(-1).resolve(); await settle(); reads.at(-1).finish([]); await settle();
+	} finally {
+		panel.dispose();
+		await extension.dispose();
+	}
+}
+
 module.exports = async function verifySidebar() {
+	await verifyRecentsTiming();
 	const extension = activateExtension();
 	const { provider: host, worker } = extension;
 	const panel = sidebar(host);
@@ -221,20 +291,20 @@ module.exports = async function verifySidebar() {
 		list.querySelector('.recents-more').click();
 		assert.equal(list.querySelector('.recents-more').getAttribute('aria-expanded'), 'true');
 		panel.el('recents-menu').querySelector('[data-action="summarise"]').click();
-		assert.deepEqual(panel.outgoing.pop(), {type:'recents-action', action:'summarise', projectId:'project', promptId:'draft-8'});
-		panel.incoming.push({type:'recents-summary', summary:{title:'Draft 9', lines:[{label:'Objective', text:'Review a draft.'}]}});
+		assert.deepEqual(panel.outgoing.pop(), {type:'recents-action', action:'summarise', projectId:'project', promptId:'draft-8', token:1});
+		panel.incoming.push({type:'recents-result', token:1, summary:{title:'Draft 9', lines:[{label:'Objective', text:'Review a draft.'}]}});
 		panel.flush();
 		assert.equal(panel.el('recents-summary').open, true);
 		assert.equal(panel.el('recents-summary-body').querySelector('dd').textContent, 'Review a draft.');
 		panel.el('recents-summary').close();
 		list.querySelector('.recents-more').click();
 		panel.el('recents-menu').querySelector('[data-action="archive"]').click();
-		assert.deepEqual(panel.outgoing.pop(), {type:'recents-action', action:'archive', projectId:'project', promptId:'draft-8'});
-		panel.incoming.push({type:'recents-state', rows:rows.filter((_, index) => index !== 8)});
+		assert.deepEqual(panel.outgoing.pop(), {type:'recents-action', action:'archive', projectId:'project', promptId:'draft-8', token:2});
+		panel.incoming.push({type:'recents-result', token:2}, {type:'recents-state', rows:rows.filter((_, index) => index !== 8)});
 		panel.flush();
 		assert.equal(list.firstElementChild.querySelector('.recents-title').title, 'Draft 10');
 		list.querySelector('.recents-title').click();
-		assert.deepEqual(panel.outgoing.pop(), {type:'recents-action', action:'continue', projectId:'project', promptId:'draft-9'});
+		assert.deepEqual(panel.outgoing.pop(), {type:'recents-action', action:'continue', projectId:'project', promptId:'draft-9', token:3});
 		click('focus-draft');
 		await ensure(() => panel.el('home-page').hidden, 'draft remains available from the sidebar');
 		assert.equal(panel.el('request').hidden, false);

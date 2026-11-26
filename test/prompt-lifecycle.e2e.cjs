@@ -136,4 +136,97 @@ suite('Project prompt lifecycle', function () {
 		await command('dwiNov.scratch');
 		assert.deepEqual((await read(p)).value.checkpoint.contextSources, saved.contextSources);
 	});
+
+	// Hold one storage boundary until the test has delivered an actual host command or edit.
+	async function whileWaiting(method, matches, start, interfere) {
+		const original = views[method];
+		let release, notify, timer;
+		const entered = new Promise(resolve => { notify = resolve; });
+		const gate = new Promise(resolve => { release = resolve; });
+		views[method] = async function (...args) {
+			if (matches(...args)) {
+				views[method] = original;
+				notify();
+				await gate;
+			}
+			return original.apply(this, args);
+		};
+		const pending = start();
+		try {
+			await Promise.race([entered, new Promise((_, reject) => {
+				timer = setTimeout(() => reject(new Error('Did not reach ' + method)), 5000);
+			})]);
+			await interfere();
+		} finally {
+			clearTimeout(timer);
+			release();
+			views[method] = original;
+			await pending;
+		}
+	}
+
+	test('open flushes late edits and tags into their outgoing owner', async () => {
+		const from = await create(a, 'Original wording');
+		const to = await create(b, 'Incoming wording');
+		await open(from);
+		await whileWaiting('touchPrompt', (_, id) => id === to.promptId, () => open(to), () => {
+			dispatch(api, 'edit', {text: 'Last accepted wording'});
+			dispatch(api, 'set-draft-tags', {tags: {task: 'TEST', criticality: 'high'}, previous: {}, stepId: api.getSnapshot().stepIds[0]});
+		});
+		assert.equal(api.getSnapshot().text, 'Incoming wording');
+		assert.equal(api.getSnapshot().tags, undefined);
+		const saved = await read(from);
+		assert.equal(savedText(saved), 'Last accepted wording');
+		assert.deepEqual(saved.value.checkpoint.tags, {task: 'TEST', criticality: 'high'});
+	});
+
+	test('edits during an in-flight save are drained before leaving for Scratch', async () => {
+		const from = await create(a, 'Before a slow save');
+		await open(from);
+		dispatch(api, 'edit', {text: 'First accepted wording'});
+		await whileWaiting('savePrompt', (_, id) => id === from.promptId, () => command('dwiNov.scratch'), () => {
+			dispatch(api, 'edit', {text: 'Second accepted wording'});
+			dispatch(api, 'edit', {text: 'Third accepted wording'});
+		});
+		assert.equal(api.getSnapshot().text, '');
+		assert.equal(savedText(await read(from)), 'Third accepted wording');
+	});
+
+	test('a late Scratch edit cancels the pending open and a competing open wins', async () => {
+		const first = await create(a, 'First destination'), next = await create(b, 'Newer destination');
+		await command('dwiNov.scratch');
+		await whileWaiting('touchPrompt', (_, id) => id === first.promptId, () => open(first), () => {
+			dispatch(api, 'edit', {text: 'Scratch typed while opening'});
+		});
+		assert.equal(api.getSnapshot().text, 'Scratch typed while opening');
+		assert.equal(savedText(await read(first)), 'First destination');
+		await whileWaiting('touchPrompt', (_, id) => id === first.promptId, () => open(first), () => open(next));
+		assert.equal(api.getSnapshot().text, 'Newer destination');
+	});
+
+	test('reopening the bound prompt preserves edits made during its own access-time write', async () => {
+		const from = await create(a, 'Reopen me');
+		await open(from);
+		await whileWaiting('touchPrompt', (_, id) => id === from.promptId, () => open(from), () => {
+			dispatch(api, 'edit', {text: 'Late edit on same prompt'});
+		});
+		assert.equal(api.getSnapshot().text, 'Late edit on same prompt');
+		await command('dwiNov.scratch');
+		assert.equal(savedText(await read(from)), 'Late edit on same prompt');
+	});
+
+	test('archiving keeps edits made during the write available in Scratch', async () => {
+		const from = await create(a, 'Archive this wording');
+		await open(from);
+		await whileWaiting('archivePrompt', (_, id) => id === from.promptId,
+			() => command('dwi.projectContext.archive', from), () => {
+				dispatch(api, 'edit', {text: 'Keep this late change'});
+			});
+		assert.equal(api.getSnapshot().text, 'Keep this late change');
+		await command('dwiNov.scratch');
+		assert.equal(api.getSnapshot().text, 'Keep this late change');
+		const saved = await read(from);
+		assert.ok(saved.summary.archivedAt);
+		assert.equal(savedText(saved), 'Archive this wording');
+	});
 });

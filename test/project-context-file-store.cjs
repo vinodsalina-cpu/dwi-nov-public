@@ -48,13 +48,60 @@ describe('FileRecordStore', () => {
 		await assert.rejects(store.write(key, null, input('replacement', {})), RecordCorruptionError);
 	}));
 
+	it('keeps completion through tag changes without reviving or dropping a finalized copy', async () => fixture(async root => {
+		const { ProjectContextService } = require('../out/project-context/service');
+		const { ReviewWorkflow } = require('../out/core/review-workflow');
+		const store = new FileRecordStore(root);
+		const service = new ProjectContextService(store, { now: () => new Date().toISOString() });
+		const workflow = new ReviewWorkflow();
+		function dispatch(type, fields) {
+			const { version, revision } = workflow.snapshot;
+			assert.equal(workflow.dispatch({ type, version, revision, ...fields }).status, 'accepted');
+		}
+		dispatch('edit', { text: 'Preserve the source.' });
+		dispatch('open-copy', { key: 'copy', base: 'Preserve the source.', text: 'Review the alternative.' });
+		const checkpoint = workflow.exportCheckpoint();
+
+		for (const initialCopy of [undefined, 'Exact reviewed wording']) {
+			const promptId = initialCopy ? 'finalized' : 'manual';
+			const promptKey = { ...key, promptId };
+			let saved = (await store.write(promptKey, null, input(promptId, { schemaVersion: 1, checkpoint }))).record;
+			const save = async (next, finalText) => {
+				saved = await service.savePrompt(key.projectId, promptId, next, undefined, saved.revision, finalText);
+			};
+			const read = () => service.readAgentReadyCopy(key.projectId, promptId);
+			if (initialCopy) await save(checkpoint, initialCopy);
+			else saved = await service.markComplete(key.projectId, promptId);
+
+			for (const tags of [{ task: 'TEST' }, { task: 'FIX', criticality: 'high' }, { criticality: 'high' }, undefined]) {
+				const next = structuredClone(checkpoint);
+				if (tags) next.tags = tags;
+				next.branches[0].tags = { task: 'REUSE' };
+				await save(next);
+				assert.deepEqual(saved.value.checkpoint.tags, tags);
+				assert.equal(saved.summary.completed, true);
+				assert.equal(await read(), initialCopy);
+			}
+
+			const changed = structuredClone(checkpoint);
+			changed.tags = { task: 'TEST' };
+			changed.contextSources = [{ id: 'rule', label: 'Scope', category: 'rules', content: 'Preserve spacing.' }];
+			await save(changed);
+			assert.equal(saved.summary.completed, false, 'changing attached material in the same save reopens the draft');
+			saved = await service.markComplete(key.projectId, promptId);
+			await save({ ...changed, tags: { task: 'FIX' } });
+			assert.equal(saved.summary.completed, true);
+			assert.equal(await read(), undefined, 'retagging after manual completion cannot revive an obsolete copy');
+		}
+	}));
+
 	it('checks legacy copy provenance across edits and manual completion', async () => fixture(async root => {
 		const {ProjectContextService} = require('../out/project-context/service');
 		const store = new FileRecordStore(root);
 		const service = new ProjectContextService(store, {now: () => new Date().toISOString()});
-		const old = {schemaVersion: 1, checkpoint: {text: 'first'}};
+		const old = {schemaVersion: 1, checkpoint: {schemaVersion: 1, branches: [], text: 'first'}};
 		const final = {...old, agentReadyCopy: 'Exact final wording'};
-		const edited = {...final, checkpoint: {text: 'revised'}};
+		const edited = {...final, checkpoint: {...old.checkpoint, text: 'revised'}};
 		async function write(revision, value, completed, updatedAt) {
 			const next = input('Legacy', value);
 			Object.assign(next.summary, {completed, updatedAt});
@@ -68,7 +115,9 @@ describe('FileRecordStore', () => {
 		await write(2, edited, false, later);
 		await write(3, edited, true, later);
 		assert.equal(await read(), undefined, 'manual completion cannot revive the earlier wording');
-		await service.savePrompt(key.projectId, key.promptId, edited.checkpoint, undefined, 4, 'Reviewed revision');
+		await write(4, {...edited, checkpoint: {...edited.checkpoint, tags: {task: 'TEST'}}}, true, later);
+		assert.equal(await read(), undefined, 'a metadata-only legacy save cannot prove that stale wording was finalized');
+		await service.savePrompt(key.projectId, key.promptId, edited.checkpoint, undefined, 5, 'Reviewed revision');
 		assert.equal(await read(), 'Reviewed revision');
 	}));
 

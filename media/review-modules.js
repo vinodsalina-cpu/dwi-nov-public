@@ -190,7 +190,7 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 				case 'panel-page': navigate(data); break;
 				case 'home-state': if (page === 'home') showHome(data.state); break;
 				case 'recents-state': if (page === 'recents') recents.update(data.rows, data.saveWarning, data.background); break;
-				case 'recents-summary': if (page === 'recents') recents.summarise(data.summary); break;
+				case 'recents-result': if (page === 'recents') recents.finish(data); break;
 				case 'panel-settings': settingPending = false; applySettings(data.settings); break;
 				case 'id-copied':
 					if (getInfo()?.id === data.id) {
@@ -215,7 +215,6 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 					}
 					else if (page === 'home' && data.action === 'home-action') homeStatus.textContent = 'Could not complete this action.';
 					else if (page === 'recents' && data.action === 'recents-state') recents.error('Could not load Recents.');
-					else if (page === 'recents' && data.action === 'recents-action') recents.error('Could not complete the action. Reopen Recents to refresh the draft list.');
 					else if (id && data.token === token) { $('log-status').textContent = 'Could not read this log.'; $('log-more').disabled = false; }
 					else if (data.action === 'copy-step-id') copy.title = 'Could not copy ID';
 					break;

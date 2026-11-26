@@ -50,3 +50,40 @@ test('scopes context to its draft branch and invalidates stale selections and co
 	assert.equal(workflow.setContextSources(branchId, workflow.contextSources, []), true);
 	assert.deepEqual(workflow.contextSources, []);
 });
+
+test('reopening any active branch preserves each branch’s text, tags and attached sources', () => {
+	const cases = [
+		{text: 'Export invoices.', tags: {task: 'TEST', criticality: 'high'}, sources: [rule]},
+		{text: 'Fix the export.', tags: {task: 'FIX'}, sources: [note]},
+		{text: 'Document the format.', tags: undefined, sources: []},
+	];
+	const original = new ReviewWorkflow();
+	function send(flow, type, fields) {
+		const {version, revision} = flow.snapshot;
+		assert.equal(flow.dispatch({type, version, revision, ...fields}).status, 'accepted');
+	}
+	const ids = cases.map(({text, tags, sources}, index) => {
+		if (index === 0) send(original, 'edit', {text});
+		else send(original, 'open-copy', {key: String(index), base: cases[0].text, text});
+		send(original, 'set-draft-tags', {stepId: original.stepIds[0], previous: original.snapshot.tags ?? {}, tags: tags ?? {}});
+		assert.equal(original.setContextSources(original.branchId, original.contextSources, sources), true);
+		return original.branchId;
+	});
+	function select(flow, index) {
+		if (flow.branchId !== ids[index]) send(flow, 'open-branch', {id: ids[index]});
+	}
+	for (let active = 0; active < cases.length; active++) {
+		select(original, active);
+		const serialized = JSON.stringify(original.exportCheckpoint());
+		for (let next = 0; next < cases.length; next++) {
+			const restored = new ReviewWorkflow();
+			assert.equal(restored.restoreCheckpoint(JSON.parse(serialized)), true);
+			assert.equal(restored.branchId, ids[active]);
+			select(restored, next);
+			const {text, tags, sources} = cases[next];
+			assert.equal(restored.snapshot.text, text);
+			assert.deepEqual(restored.snapshot.tags, tags);
+			assert.deepEqual(restored.contextSources, sources);
+		}
+	}
+});
