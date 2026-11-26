@@ -214,29 +214,60 @@ export class ProjectContextService {
     const record = mutable(await this.store.read(key));
     if (!record || !isPromptValue(record.value)) throw new ProjectContextError('Prompt unavailable or corrupt');
     if (record.revision !== expectedRevision) throw new ProjectContextError('Concurrent update conflict');
-    if (agentReadyCopy !== undefined && (!agentReadyCopy.trim() || record.summary.archivedAt)) {
+    if (record.summary.archivedAt) throw new ProjectContextError('Restore this archived prompt before editing it');
+    if (agentReadyCopy !== undefined && !agentReadyCopy.trim()) {
       throw new ProjectContextError('A nonempty, active prompt is required to save an agent-ready copy');
     }
 
     const summary = this.summary(title ?? record.summary.title, record.summary);
-    if (agentReadyCopy !== undefined) summary.completed = true;
-    else if (record.value.agentReadyCopy !== undefined && JSON.stringify(record.value.checkpoint) !== JSON.stringify(checkpoint)) {
-      summary.completed = false;
+    const changed = JSON.stringify(record.value.checkpoint) !== JSON.stringify(checkpoint);
+    const value = { ...record.value, checkpoint: copy(checkpoint) };
+    if (agentReadyCopy !== undefined) {
+      summary.completed = true;
+      value.agentReadyCopy = agentReadyCopy;
+      value.agentReadyCopyCurrent = true;
+    } else if (changed) {
+      if (summary.completed) summary.completed = false;
+      if (value.agentReadyCopy !== undefined) value.agentReadyCopyCurrent = false;
     }
 
     return this.write(
       key,
       { ...record, revision: expectedRevision },
       summary,
-      { ...record.value, checkpoint: copy(checkpoint), ...(agentReadyCopy !== undefined && { agentReadyCopy }) },
+      value,
     );
   }
 
-  async markComplete(projectId: string, promptId: string, completed = true): Promise<StoredRecord> {
+  async readAgentReadyCopy(projectId: string, promptId: string): Promise<string | undefined> {
+    const record = await this.readPrompt(projectId, promptId);
+    if (!record || !record.summary.completed || !isPromptValue(record.value)) return;
+    const text = record.value.agentReadyCopy;
+    if (!text || record.value.agentReadyCopyCurrent === false) return;
+    if (record.value.agentReadyCopyCurrent) return text;
+
+    // Older releases kept the last copy when the wording changed. Trace the immutable
+    // revisions to distinguish finalizing this checkpoint from manually marking it done.
+    let current = record;
+    while (current.revision > 1 && this.store.readRevision && isPromptValue(current.value)) {
+      const previous = await this.store.readRevision(current.key, current.revision - 1);
+      if (!previous || !isPromptValue(previous.value)) return;
+      if (previous.value.agentReadyCopy !== text) return text;
+      if (JSON.stringify(previous.value.checkpoint) !== JSON.stringify(current.value.checkpoint)) {
+        return current.summary.completed ? text : undefined;
+      }
+      if (current.summary.completed && !previous.summary.completed && current.summary.updatedAt !== previous.summary.updatedAt) return text;
+      if (previous.value.agentReadyCopyCurrent !== undefined) return previous.value.agentReadyCopyCurrent ? text : undefined;
+      current = previous;
+    }
+    return undefined;
+  }
+
+  async markComplete(projectId: string, promptId: string, completed = true, expectedRevision?: number): Promise<StoredRecord> {
     return this.updatePrompt(projectId, promptId, record => ({
       ...record,
       summary: { ...record.summary, completed },
-    }));
+    }), expectedRevision);
   }
 
   async archivePrompt(projectId: string, promptId: string, expectedRevision?: number): Promise<StoredRecord> {
@@ -246,18 +277,18 @@ export class ProjectContextService {
     }), expectedRevision);
   }
 
-  async restorePrompt(projectId: string, promptId: string): Promise<StoredRecord> {
+  async restorePrompt(projectId: string, promptId: string, expectedRevision?: number): Promise<StoredRecord> {
     return this.updatePrompt(projectId, promptId, record => {
       const { archivedAt: _archivedAt, ...summary } = record.summary;
       return { ...record, summary };
-    });
+    }, expectedRevision);
   }
 
   async touchPrompt(projectId: string, promptId: string, expectedRevision?: number): Promise<StoredRecord> {
-    return this.updatePrompt(projectId, promptId, record => ({
-      ...record,
-      summary: { ...record.summary, accessedAt: this.host.now() },
-    }), expectedRevision);
+    return this.updatePrompt(projectId, promptId, record => {
+      if (record.summary.archivedAt) throw new ProjectContextError('Restore this archived prompt before opening it');
+      return { ...record, summary: { ...record.summary, accessedAt: this.host.now() } };
+    }, expectedRevision);
   }
 
   private async updatePrompt(
@@ -300,11 +331,8 @@ export class ProjectContextService {
   async listPrompts(projectId: string, includeArchived = false): Promise<RecordHeader[]> {
     const project = await this.readProject(projectId);
     if (!project || !isProjectValue(project.value)) return [];
-    const projectValue: ProjectValue = project.value;
-    const hiddenPromptIds: string[] = projectValue.hiddenPromptIds;
     return (await this.store.list('prompt', projectId))
       .filter(header => includeArchived || !header.summary.archivedAt)
-      .filter(header => header.key.kind === 'prompt' && !hiddenPromptIds.includes(header.key.promptId))
       .sort((a, b) => b.summary.updatedAt.localeCompare(a.summary.updatedAt));
   }
 

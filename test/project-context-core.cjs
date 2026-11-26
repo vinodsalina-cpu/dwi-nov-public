@@ -174,7 +174,9 @@ class MemoryStore {
   const secondPrompt = await firstWindow.createPrompt(projectId, 'Prompt two');
   assert.equal((await firstWindow.listRecents(projectId)).length, 2);
   await firstWindow.touchPrompt(projectId, firstPrompt.key.promptId);
-  await firstWindow.archivePrompt(projectId, secondPrompt.key.promptId);
+  const archivedPrompt = await firstWindow.archivePrompt(projectId, secondPrompt.key.promptId);
+  await assert.rejects(() => firstWindow.touchPrompt(projectId, secondPrompt.key.promptId), /archived prompt/);
+  await assert.rejects(() => firstWindow.savePrompt(projectId, secondPrompt.key.promptId, { state: 3 }, undefined, archivedPrompt.revision), /archived prompt/);
   assert.deepEqual(
     (await firstWindow.listRecents(projectId)).map(record => record.key.promptId),
     [firstPrompt.key.promptId],
@@ -191,6 +193,8 @@ class MemoryStore {
     { state: 1 },
   );
 
+  assert.ok((await firstWindow.listPrompts(projectId)).some(record => record.key.promptId === secondPrompt.key.promptId),
+    'hiding a recent item preserves its project membership');
   const staleEditorRevision = (await firstWindow.readPrompt(projectId, firstPrompt.key.promptId)).revision;
   const newerEdit = await firstWindow.savePrompt(
     projectId,
@@ -210,6 +214,8 @@ class MemoryStore {
     ),
     /Concurrent update conflict/,
   );
+  await assert.rejects(() => secondWindow.markComplete(projectId, firstPrompt.key.promptId, true, staleEditorRevision), /Concurrent update conflict/);
+  await assert.rejects(() => secondWindow.restorePrompt(projectId, firstPrompt.key.promptId, staleEditorRevision), /Concurrent update conflict/);
   const afterStaleEdit = await firstWindow.readPrompt(projectId, firstPrompt.key.promptId);
   assert.deepEqual(afterStaleEdit.value.checkpoint, { state: 2 });
   assert.equal(afterStaleEdit.summary.title, 'Prompt one');
@@ -227,6 +233,8 @@ class MemoryStore {
   assert.equal(revised.summary.completed, false);
   assert.equal(revised.value.agentReadyCopy, exactCopy, 'new work preserves the last completed copy');
 
+  await firstWindow.markComplete(projectId, firstPrompt.key.promptId);
+  assert.equal(await firstWindow.readAgentReadyCopy(projectId, firstPrompt.key.promptId), undefined);
   const otherId = 'project-other';
   assert.equal((await firstWindow.listRecents(otherId)).length, 0);
   await assert.rejects(() => firstWindow.createPrompt(otherId, 'isolated'), ProjectContextError);

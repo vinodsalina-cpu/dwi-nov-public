@@ -78,7 +78,7 @@ export type ReviewCheckpoint = Readonly<{
 	initial: DraftSnapshot;
 	current: DraftTimeline;
 	activeBranch: number;
-	branches: readonly Readonly<{ id: number; tags?: DraftTags; timeline: DraftTimeline; title: string; copyKey?: string; input?: string }> [];
+	branches: readonly Readonly<{ id: number; tags?: DraftTags; timeline: DraftTimeline; title: string; copyKey?: string; input?: string; contextSources?: readonly ContextSource[] }> [];
 	copyKey?: string;
 	input?: string;
 	contextSources: readonly ContextSource[];
@@ -225,8 +225,13 @@ export class ReviewWorkflow {
 	private restoredClarification = false;
 	private get stepThree() { return this.clarifications.get(this.activeBranch); }
 	private get visibleClarification() {
-		return this.services.stepThree && (this.stage.phase === 'proposal' || this.stage.phase === 'confirmed' || this.restoredClarification)
-			? this.stepThree : undefined;
+		const state = this.stepThree;
+		if (!this.services.stepThree || !state) return;
+		if (this.stage.phase === 'proposal' || this.stage.phase === 'confirmed') {
+			const review = this.stage.rewrite.review;
+			return state.history.wording === review.wording && review.status !== 'checking' ? state : undefined;
+		}
+		return this.restoredClarification ? state : undefined;
 	}
 	private readonly thingsToNotify: Array<{ kind: 'multiple-words' | 'casing-mismatch'; branch: number;
 		revision: number; start: number; end: number }> = [];
@@ -261,6 +266,7 @@ export class ReviewWorkflow {
 
 	exportCheckpoint(): ReviewCheckpoint {
 		const saved = [...this.branches].map(([id, branch]) => ({ ...(branch.tags && {tags: branch.tags}), id, timeline: branch.timeline, title: branch.title,
+			...(this.sourcesByBranch.has(id) && {contextSources: this.sourcesByBranch.get(id)}),
 			...(branch.copyKey !== undefined && {copyKey: branch.copyKey}), ...(branch.input !== undefined && {input: branch.input}),
 			...('rewrite' in branch.stage && {proposal: this.proposalCheckpoint(branch.stage, branch.proposalBase)}) }));
 		return structuredClone({ ...(this.tags && {tags: this.tags}), schemaVersion: 1, initial: this.draft.checkpointInitial(), current: this.draft.timeline(),
@@ -376,7 +382,8 @@ export class ReviewWorkflow {
 				!index(input.activeBranch) || !Array.isArray(input.branches) || !validContext(input.contextSources) ||
 				(input.input !== undefined && !validString(input.input)) || (input.copyKey !== undefined && !validString(input.copyKey)) || typeof input.interrupted !== 'boolean' ||
 				!input.branches.every(branch => record(branch) && index(branch.id) && branch.id !== input.activeBranch && (branch.tags === undefined || validTags(branch.tags)) && validTimeline(branch.timeline) && validString(branch.title) &&
-					(branch.copyKey === undefined || validString(branch.copyKey)) && (branch.input === undefined || validString(branch.input)))) return false;
+					(branch.copyKey === undefined || validString(branch.copyKey)) && (branch.input === undefined || validString(branch.input)) &&
+					(branch.contextSources === undefined || validContext(branch.contextSources)))) return false;
 			if (new Set(input.branches.map((branch: any) => branch.id)).size !== input.branches.length ||
 				input.branches.some((branch: any) => branch.proposal !== undefined && !record(branch.proposal)) ||
 				(input.proposal !== undefined && !record(input.proposal))) return false;
@@ -427,6 +434,7 @@ export class ReviewWorkflow {
 		if (checkpoint.contextSources.length) this.sourcesByBranch.set(this.activeBranch, checkpoint.contextSources);
 		for (const branch of checkpoint.branches) {
 			if (branch.id === this.activeBranch) continue;
+			if (branch.contextSources?.length) this.sourcesByBranch.set(branch.id, branch.contextSources);
 			const restoredStage = restoredProposals.get(branch.id) ?? {phase: 'ready' as const};
 			this.branches.set(branch.id, { tags: branch.tags, timeline: branch.timeline, stage: restoredStage, title: branch.title,
 				copyKey: branch.copyKey, input: branch.input,
@@ -526,8 +534,8 @@ export class ReviewWorkflow {
 	}
 
 	private beginClarification(wording: string, seed?: readonly {prompt: string; quotes: string[]}[]) {
-		if (!this.services.stepThree || this.stepThree?.history.terminal) return false;
 		let state = this.stepThree;
+		if (!this.services.stepThree || (state?.history.terminal && state.history.wording === wording)) return false;
 		if (state?.history.wording === wording && state.status !== 'resume' && state.status !== 'failed') return false;
 		const resuming = state?.history.wording === wording;
 		if (!state || !resuming) {

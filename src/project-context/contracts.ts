@@ -21,6 +21,7 @@ export type WriteResult =
 
 export interface RecordStore {
   read(key: RecordKey): Promise<StoredRecord | undefined>;
+  readRevision?(key: RecordKey, revision: number): Promise<StoredRecord | undefined>;
   list(kind: RecordKey['kind'], projectId?: string): Promise<RecordHeader[]>;
   write(key: RecordKey, expectedRevision: number | null, next: RecordInput): Promise<WriteResult>;
 }
@@ -49,7 +50,7 @@ export type ApprovedContext = {
   basisFingerprint?: string;
   sources: ContextSource[];
 };
-export type PromptValue = { schemaVersion: 1; checkpoint?: unknown; agentReadyCopy?: string };
+export type PromptValue = { schemaVersion: 1; checkpoint?: unknown; agentReadyCopy?: string; agentReadyCopyCurrent?: boolean };
 export type CheckoutIdentity = {
   checkoutKey: string;
   rootLabel: string;
@@ -125,7 +126,8 @@ export function isProjectValue(v: unknown): v is ProjectValue {
 }
 
 export function isPromptValue(v: unknown): v is PromptValue {
-  return object(v) && v.schemaVersion === 1 && (v.agentReadyCopy === undefined || str(v.agentReadyCopy));
+  return object(v) && v.schemaVersion === 1 && (v.agentReadyCopy === undefined || str(v.agentReadyCopy)) &&
+    (v.agentReadyCopyCurrent === undefined || typeof v.agentReadyCopyCurrent === 'boolean');
 }
 
 export function resolveCandidate(input: CandidateResolution): Resolution {

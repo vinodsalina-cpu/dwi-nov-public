@@ -4,6 +4,7 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 	const query = $('log-query'), explorer = $('log-explorer'), runs = $('log-runs');
 	const info = $('info-panel'), copy = $('copy-id');
 	const homeStatus = $('home-status'), newPrompt = $('home-new-prompt');
+	let displayedLastPrompt;
 	let page = 'draft', settings = {enabled: false, source: 'none', fontSize: 0};
 	let id, token = 0, oldest, copyTimer, settingPending = false, initialized = false;
 	const send = (type, fields = {}) => vscode.postMessage({type, ...fields});
@@ -49,8 +50,11 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 	function updateLogButton() {
 		$('open-logs').hidden = !settings.enabled || !$('settings-page').hidden;
 	}
-	function showHome({canStartProjectPrompt, lastPrompt}) {
-		$('home-last').hidden = $('home-recents').hidden = !lastPrompt;
+	function showHome({canStartProjectPrompt, hasRecentPrompts, lastPrompt, saveWarning}) {
+		displayedLastPrompt = lastPrompt;
+		homeStatus.textContent = saveWarning ?? '';
+		$('home-last').hidden = !lastPrompt;
+		$('home-recents').hidden = !hasRecentPrompts;
 		if (lastPrompt) {
 			$('home-last-title').textContent = lastPrompt.title;
 			const metadata = [lastPrompt.project];
@@ -113,7 +117,8 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 	for (const [button, action] of [['home-open-last', 'last'], ['home-new-prompt', 'new'], ['home-scratch', 'scratch'], ['home-recents', 'recents']]) {
 		$(button).addEventListener('click', () => {
 			homeStatus.textContent = '';
-			send('home-action', {action});
+			send('home-action', {action, ...(action === 'last' && displayedLastPrompt &&
+				{projectId: displayedLastPrompt.projectId, promptId: displayedLastPrompt.promptId})});
 		});
 	}
 	$('focus-draft').addEventListener('click', () => page === 'draft' ? focusDraft() : send('panel-page',{page:'draft'}));
@@ -184,7 +189,7 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 			switch (data?.type) {
 				case 'panel-page': navigate(data); break;
 				case 'home-state': if (page === 'home') showHome(data.state); break;
-				case 'recents-state': if (page === 'recents') recents.update(data.rows); break;
+				case 'recents-state': if (page === 'recents') recents.update(data.rows, data.saveWarning, data.background); break;
 				case 'recents-summary': if (page === 'recents') recents.summarise(data.summary); break;
 				case 'panel-settings': settingPending = false; applySettings(data.settings); break;
 				case 'id-copied':

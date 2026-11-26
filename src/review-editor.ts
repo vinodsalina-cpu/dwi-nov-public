@@ -30,9 +30,10 @@ type PanelServices = {
 	update(key: SettingKey, value: unknown): Promise<void>;
 	openSettings(): Promise<void>;
 	openProjectContext(): Promise<void>;
-	homeState(): Promise<HomeState>;
+	onDidChangeListings?: vscode.Event<void>;
+	homeState(): Promise<HomeState & {saveWarning?: string}>;
 	homeAction(action: HomeAction, lastPrompt?: HomePrompt): Promise<void>;
-	recentPrompts(): Promise<RecentPrompt[]>;
+	recentPrompts(): Promise<{rows: RecentPrompt[]; saveWarning?: string}>;
 	recentAction(action: RecentAction, prompt: PromptRef): Promise<PromptSummary | void>;
 	saveAgentReadyCopy(text: string, version: number): Promise<boolean>;
 };
@@ -123,13 +124,29 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			if (!disposed) void Promise.resolve(webview.postMessage(message)).catch(() => {});
 		};
 		this.clients.add(post);
-		const showRecents = async () => {
-			const request = ++recentsRequest;
-			const rows = await this.panels!.recentPrompts();
-			if (request !== recentsRequest || this.route.page !== 'recents') return;
-			recentPrompts = rows;
-			post({type: 'recents-state', rows});
+		const showListing = async (page: 'home' | 'recents', background = false) => {
+			const request = page === 'home' ? ++homeRequest : ++recentsRequest;
+			const current = () => !disposed && this.route.page === page && request === (page === 'home' ? homeRequest : recentsRequest);
+			try {
+				if (page === 'home') {
+					const state = await this.panels!.homeState();
+					if (!current()) return;
+					homePrompt = state.lastPrompt;
+					post({type: 'home-state', state});
+				} else {
+					const {rows, saveWarning} = await this.panels!.recentPrompts();
+					if (!current()) return;
+					recentPrompts = rows;
+					post({type: 'recents-state', rows, saveWarning, background});
+				}
+			} catch {
+				if (current()) post({type: 'panel-error', action: page + '-state'});
+			}
 		};
+		const listingsSubscription = this.panels?.onDidChangeListings?.(() => {
+			const {page} = this.route;
+			if (view.visible !== false && (page === 'home' || page === 'recents')) void showListing(page, true);
+		});
 		const sidebarSnapshot = () => {
 			const state = workflow.snapshot;
 			const mapping = state.mapping;
@@ -167,27 +184,23 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 						case 'panel-page':
 							if (message.page === 'home' || message.page === 'recents' || message.page === 'draft' || message.page === 'logs') this.showPage(message.page, {id: parseStepId(message.id)});
 							return;
-						case 'home-state': {
-							if (this.route.page !== 'home') return;
-							const request = ++homeRequest;
-							const {canStartProjectPrompt, lastPrompt} = await panels.homeState();
-							if (request !== homeRequest || this.route.page !== 'home') return;
-							homePrompt = lastPrompt;
-							post({type: 'home-state', state: {canStartProjectPrompt, lastPrompt: lastPrompt && {
-								title: lastPrompt.title, project: lastPrompt.project, updatedAt: lastPrompt.updatedAt,
-							}}});
+						case 'home-state':
+							if (this.route.page === 'home') await showListing('home');
 							return;
-						}
 						case 'home-action':
 							if (this.route.page === 'home' && !homeActionPending &&
 								(message.action === 'last' || message.action === 'new' || message.action === 'scratch' || message.action === 'recents')) {
+								if (message.action === 'last' && (!homePrompt || message.projectId !== homePrompt.projectId || message.promptId !== homePrompt.promptId)) {
+									await showListing('home');
+									return;
+								}
 								homeActionPending = true;
 								try { await panels.homeAction(message.action, homePrompt); }
 								finally { homeActionPending = false; }
 							}
 							return;
 						case 'recents-state':
-							if (this.route.page === 'recents') await showRecents();
+							if (this.route.page === 'recents') await showListing('recents');
 							return;
 						case 'recents-action': {
 							const {action, projectId, promptId} = message;
@@ -200,7 +213,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 								const summary = await panels.recentAction(action, prompt);
 								if (this.route.page === 'recents') {
 									if (summary) post({type: 'recents-summary', summary});
-									else await showRecents();
+									else await showListing('recents');
 								}
 							} finally { recentActionPending = false; }
 							return;
@@ -359,6 +372,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			previewGeneration++;
 			if (this.inTree && staged) { this.parkedInput?.dispose(); this.parkedInput = staged; }
 			else staged?.dispose();
+			listingsSubscription?.dispose();
 			subscription.dispose();
 			unsubscribe();
 		});

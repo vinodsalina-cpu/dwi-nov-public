@@ -167,11 +167,15 @@ function createPromptRecents(send) {
 			closeMenu();
 			if (summary.open) summary.close();
 		},
-		update(items) {
+		update(items, saveWarning, background) {
+			const sameRows = background && rows.length === items.length && rows.every((row, index) => {
+				const next = items[index];
+				return row.projectId === next.projectId && row.promptId === next.promptId && row.updatedAt === next.updatedAt && row.title === next.title;
+			});
 			rows = items;
-			pending = false;
-			status.textContent = rows.length ? '' : 'No drafts to continue.';
-			render(true);
+			if (!background) pending = false;
+			status.textContent = saveWarning ?? (rows.length ? '' : 'No drafts to continue.');
+			if (!sameRows) render(true);
 		},
 		summarise(data) {
 			pending = false;
