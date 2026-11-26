@@ -115,6 +115,14 @@ suite('Project prompt lifecycle', function () {
 		await views.savePrompt(a, p.promptId, current.value.checkpoint, current.revision, 'New reviewed text');
 		await command('dwi.projectContext.copyFinal', p);
 		assert.equal(await vscode.env.clipboard.readText(), 'New reviewed text');
+		await command('dwiNov.scratch');
+		await command('dwi.projectContext.archive', p);
+		const archived = (await group(a, 'archivedGroup')).find(row => row.promptId === p.promptId);
+		assert.equal(archived.contextValue, 'projectContext.archivedWithCopy');
+		assert.equal(views.getTreeItem(archived).command, undefined);
+		await vscode.env.clipboard.writeText('');
+		await command('dwi.projectContext.copyFinal', p);
+		assert.equal(await vscode.env.clipboard.readText(), 'New reviewed text');
 	});
 	test('inactive history branches retain their own context after reopening', async () => {
 		const saved = checkpoint('Branch with a rule');

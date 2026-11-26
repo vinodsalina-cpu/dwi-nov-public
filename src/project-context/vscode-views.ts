@@ -198,10 +198,11 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 			return Promise.all(selected.map(async item => {
 				const promptId = item.key.kind === 'prompt' ? item.key.promptId : undefined;
 				let contextValue = 'projectContext.prompt';
-				if (item.summary.archivedAt) contextValue = 'projectContext.archivedPrompt';
-				else if (item.summary.completed && promptId) {
-					contextValue = await service.readAgentReadyCopy(projectId, promptId) ? 'projectContext.completedPrompt' : 'projectContext.completedWithoutCopy';
-				}
+				if (item.summary.completed && promptId) {
+					const hasCopy = !!await service.readAgentReadyCopy(projectId, promptId);
+					if (item.summary.archivedAt) contextValue = hasCopy ? 'projectContext.archivedWithCopy' : 'projectContext.archivedPrompt';
+					else contextValue = hasCopy ? 'projectContext.completedPrompt' : 'projectContext.completedWithoutCopy';
+				} else if (item.summary.archivedAt) contextValue = 'projectContext.archivedPrompt';
 				return {label: item.summary.title, description: item.summary.updatedAt, projectId, promptId, contextValue,
 					command: item.summary.archivedAt ? undefined : 'dwi.projectContext.open'};
 			}));

@@ -241,7 +241,7 @@ export class ProjectContextService {
 
   async readAgentReadyCopy(projectId: string, promptId: string): Promise<string | undefined> {
     const record = await this.readPrompt(projectId, promptId);
-    if (!record || record.summary.archivedAt || !record.summary.completed || !isPromptValue(record.value)) return;
+    if (!record || !record.summary.completed || !isPromptValue(record.value)) return;
     const text = record.value.agentReadyCopy;
     if (!text || record.value.agentReadyCopyCurrent === false) return;
     if (record.value.agentReadyCopyCurrent) return text;
