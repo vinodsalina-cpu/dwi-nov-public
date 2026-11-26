@@ -237,7 +237,22 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		}),
 		vscode.commands.registerCommand('dwiNov.settingPage', async (node: unknown) => { const section = settingsSections.find(item => item.name === node); if (section) await openPage(section.page); }),
 		vscode.commands.registerCommand('dwiNov.returnToDraft', async () => { ++actionGeneration; await safe('Could not return to draft', async () => { await openPage('draft'); }); }),
-		vscode.commands.registerCommand('dwiNov.scratch', async () => { ++actionGeneration; await safe('Could not switch to Scratch', async () => { const result = await flushOrResolveConflict(); if (result === 'stay') return; if (result === 'scratch') { await openPage('draft'); return; } workflow.cancel(); hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; await persistBinding(); lastSaved = ''; await openPage('draft'); }); }),
+		vscode.commands.registerCommand('dwiNov.scratch', async () => {
+			const generation = ++actionGeneration;
+			await safe('Could not switch to Scratch', async () => {
+				if (promptBinding) {
+					const result = await flushOrResolveConflict();
+					if (result === 'stay' || generation !== actionGeneration) return;
+					if (result === 'ready') {
+						workflow.cancel();
+						hydrating = true; workflow.restoreCheckpoint(null); hydrating = false;
+						await persistBinding();
+						lastSaved = '';
+					}
+				}
+				await openPage('draft');
+			});
+		}),
 		vscode.commands.registerCommand('dwiNov.contextSources', () => openContextSources(workflow)),
 		vscode.commands.registerCommand('dwiNov.searchSettings', async () => { const selection = await vscode.window.showQuickPick(searchableSettings, {placeHolder: 'Filter settings by key or path', matchOnDescription: true}); if (selection) await openPage(selection.page, selection.key); }),
 		vscode.commands.registerCommand('dwiNov.open', async () => { ++actionGeneration; await safe('Could not open Dwi Nov', async () => { await openPage('draft'); }); }),

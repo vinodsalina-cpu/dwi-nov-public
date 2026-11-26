@@ -33,6 +33,16 @@ suite('Dwi Nov extension', () => {
 		await vscode.commands.executeCommand('workbench.view.extension.dwiNov');
 	});
 
+	test('reselecting Scratch preserves its wording and undo history', async () => {
+		const api = await vscode.extensions.getExtension<ReturnType<typeof import('../extension').activate>>('dwi-nov.dwi-nov')!.activate();
+		const {version, revision} = api.getSnapshot();
+		api.dispatch({type: 'edit', text: 'Keep this scratch wording.', version, revision});
+		const before = api.getSnapshot();
+		await vscode.commands.executeCommand('dwiNov.scratch');
+		assert.equal(api.getSnapshot().text, before.text);
+		assert.deepEqual(api.getSnapshot().history, before.history);
+	});
+
 	test('runs packaged ModernBERT, maps the edited wording and releases only after confirmation', async function () {
 		this.timeout(120_000);
 		type Api = ReturnType<typeof import('../extension').activate>;
