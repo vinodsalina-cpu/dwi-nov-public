@@ -168,7 +168,7 @@
         { "command": "dwi.projectContext.complete", "when": "view == dwi.projectPrompts && viewItem == projectContext.prompt", "group": "inline" },
         { "command": "dwi.projectContext.copyFinal", "when": "view == dwi.projectPrompts && viewItem == projectContext.completedPrompt", "group": "1_copy" },
         { "command": "dwi.projectContext.archive", "when": "view == dwi.projectPrompts && (viewItem == projectContext.prompt || viewItem == projectContext.completedPrompt)", "group": "inline" },
-        { "command": "dwi.projectContext.restore", "when": "view == dwi.projectPrompts && (viewItem == projectContext.prompt || viewItem == projectContext.completedPrompt)", "group": "inline" },
+        { "command": "dwi.projectContext.restore", "when": "view == dwi.projectPrompts && viewItem == projectContext.archivedPrompt", "group": "inline" },
         { "command": "dwi.projectContext.hideRecent", "when": "view == dwi.projectPrompts && (viewItem == projectContext.prompt || viewItem == projectContext.completedPrompt)", "group": "3_hide" }
       ],
       "commandPalette": [

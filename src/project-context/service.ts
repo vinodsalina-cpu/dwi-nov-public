@@ -214,7 +214,8 @@ export class ProjectContextService {
     const record = mutable(await this.store.read(key));
     if (!record || !isPromptValue(record.value)) throw new ProjectContextError('Prompt unavailable or corrupt');
     if (record.revision !== expectedRevision) throw new ProjectContextError('Concurrent update conflict');
-    if (agentReadyCopy !== undefined && (!agentReadyCopy.trim() || record.summary.archivedAt)) {
+    if (record.summary.archivedAt) throw new ProjectContextError('Restore this archived prompt before editing it');
+    if (agentReadyCopy !== undefined && !agentReadyCopy.trim()) {
       throw new ProjectContextError('A nonempty, active prompt is required to save an agent-ready copy');
     }
 
@@ -254,10 +255,10 @@ export class ProjectContextService {
   }
 
   async touchPrompt(projectId: string, promptId: string, expectedRevision?: number): Promise<StoredRecord> {
-    return this.updatePrompt(projectId, promptId, record => ({
-      ...record,
-      summary: { ...record.summary, accessedAt: this.host.now() },
-    }), expectedRevision);
+    return this.updatePrompt(projectId, promptId, record => {
+      if (record.summary.archivedAt) throw new ProjectContextError('Restore this archived prompt before opening it');
+      return { ...record, summary: { ...record.summary, accessedAt: this.host.now() } };
+    }, expectedRevision);
   }
 
   private async updatePrompt(

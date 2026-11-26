@@ -206,9 +206,10 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		if (!projectViews || expectedGeneration !== actionGeneration || !await projectViews.verifyOwningProject(projectId) || expectedGeneration !== actionGeneration) return;
 		const record = await projectViews.readPrompt(projectId, promptId);
 		if (expectedGeneration !== actionGeneration || !record || !isPromptValue(record.value)) return;
+		if (record.summary.archivedAt) throw new Error('Restore this archived prompt before opening it.');
 		if (recentRevision !== undefined && record.revision !== recentRevision) throw new Error('The saved draft changed. Refresh Recents and open it again.');
 		// Touch before binding so payload and revision always come from one authoritative read.
-		const selected = record.recovered ? record : await projectViews.touchPrompt(projectId, promptId, recentRevision);
+		const selected = record.recovered ? record : await projectViews.touchPrompt(projectId, promptId, record.revision);
 		if (expectedGeneration !== actionGeneration || !selected || !isPromptValue(selected.value)) return;
 		const checkpoint = selected.value.checkpoint ?? null;
 		hydrating = true;
@@ -324,8 +325,7 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 				promptId = (await vscode.window.showQuickPick(choices))?.id;
 			}
 			if (!promptId || generation !== actionGeneration) return;
-			if ((node?.recent || !node?.promptId) && !(await projectViews.listRecentPrompts(projectId)).some(item =>
-				item.key.kind === 'prompt' && item.key.promptId === promptId)) {
+			if ((node?.recent || !node?.promptId) && !await projectViews.isRecentPromptVisible(projectId, promptId)) {
 				throw new Error('This prompt is no longer in Recent prompts.');
 			}
 			await openBoundPrompt(projectId, promptId, generation);

@@ -174,7 +174,9 @@ class MemoryStore {
   const secondPrompt = await firstWindow.createPrompt(projectId, 'Prompt two');
   assert.equal((await firstWindow.listRecents(projectId)).length, 2);
   await firstWindow.touchPrompt(projectId, firstPrompt.key.promptId);
-  await firstWindow.archivePrompt(projectId, secondPrompt.key.promptId);
+  const archivedPrompt = await firstWindow.archivePrompt(projectId, secondPrompt.key.promptId);
+  await assert.rejects(() => firstWindow.touchPrompt(projectId, secondPrompt.key.promptId), /archived prompt/);
+  await assert.rejects(() => firstWindow.savePrompt(projectId, secondPrompt.key.promptId, { state: 3 }, undefined, archivedPrompt.revision), /archived prompt/);
   assert.deepEqual(
     (await firstWindow.listRecents(projectId)).map(record => record.key.promptId),
     [firstPrompt.key.promptId],
