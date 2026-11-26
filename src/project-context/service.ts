@@ -300,11 +300,8 @@ export class ProjectContextService {
   async listPrompts(projectId: string, includeArchived = false): Promise<RecordHeader[]> {
     const project = await this.readProject(projectId);
     if (!project || !isProjectValue(project.value)) return [];
-    const projectValue: ProjectValue = project.value;
-    const hiddenPromptIds: string[] = projectValue.hiddenPromptIds;
     return (await this.store.list('prompt', projectId))
       .filter(header => includeArchived || !header.summary.archivedAt)
-      .filter(header => header.key.kind === 'prompt' && !hiddenPromptIds.includes(header.key.promptId))
       .sort((a, b) => b.summary.updatedAt.localeCompare(a.summary.updatedAt));
   }
 

@@ -317,13 +317,17 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 			const projectId = node?.projectId ?? await projectViews.getActiveProjectId(); if (!projectId || generation !== actionGeneration || !await projectViews.verifyOwningProject(projectId)) return;
 			let promptId = node?.promptId;
 			if (!promptId) {
-				const prompts = await (node?.recent ? projectViews.listRecentPrompts(projectId) : projectViews.listPrompts(projectId));
+				const prompts = await projectViews.listRecentPrompts(projectId);
 				const choices = prompts.flatMap(item => item.key.kind === 'prompt' ?
 					[{label: item.summary.title, description: item.summary.updatedAt, id: item.key.promptId}] : []);
 				if (generation !== actionGeneration) return;
 				promptId = (await vscode.window.showQuickPick(choices))?.id;
 			}
 			if (!promptId || generation !== actionGeneration) return;
+			if ((node?.recent || !node?.promptId) && !(await projectViews.listRecentPrompts(projectId)).some(item =>
+				item.key.kind === 'prompt' && item.key.promptId === promptId)) {
+				throw new Error('This prompt is no longer in Recent prompts.');
+			}
 			await openBoundPrompt(projectId, promptId, generation);
 		})),
 		vscode.commands.registerCommand('dwi.projectContext.copyFinal', (node?: PromptRef) => safe('Could not copy agent-ready prompt', async () => {

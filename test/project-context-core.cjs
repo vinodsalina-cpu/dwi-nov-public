@@ -191,6 +191,8 @@ class MemoryStore {
     { state: 1 },
   );
 
+  assert.ok((await firstWindow.listPrompts(projectId)).some(record => record.key.promptId === secondPrompt.key.promptId),
+    'hiding a recent item preserves its project membership');
   const staleEditorRevision = (await firstWindow.readPrompt(projectId, firstPrompt.key.promptId)).revision;
   const newerEdit = await firstWindow.savePrompt(
     projectId,
