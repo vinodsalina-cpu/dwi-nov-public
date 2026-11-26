@@ -170,10 +170,10 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 						case 'home-state': {
 							if (this.route.page !== 'home') return;
 							const request = ++homeRequest;
-							const {canStartProjectPrompt, lastPrompt} = await panels.homeState();
+							const {canStartProjectPrompt, hasRecentPrompts, lastPrompt} = await panels.homeState();
 							if (request !== homeRequest || this.route.page !== 'home') return;
 							homePrompt = lastPrompt;
-							post({type: 'home-state', state: {canStartProjectPrompt, lastPrompt: lastPrompt && {
+							post({type: 'home-state', state: {canStartProjectPrompt, hasRecentPrompts, lastPrompt: lastPrompt && {
 								title: lastPrompt.title, project: lastPrompt.project, updatedAt: lastPrompt.updatedAt,
 							}}});
 							return;

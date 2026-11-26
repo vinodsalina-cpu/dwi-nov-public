@@ -148,7 +148,7 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		openProjectContext,
 		async homeState() {
 			await flushPrompt().catch(() => undefined);
-			return await projectViews?.homeState() ?? {canStartProjectPrompt: false};
+			return await projectViews?.homeState() ?? {canStartProjectPrompt: false, hasRecentPrompts: false};
 		},
 		async homeAction(action, lastPrompt) {
 			if (action === 'recents') { await openPage('recents'); return; }

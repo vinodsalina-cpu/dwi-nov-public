@@ -49,8 +49,9 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 	function updateLogButton() {
 		$('open-logs').hidden = !settings.enabled || !$('settings-page').hidden;
 	}
-	function showHome({canStartProjectPrompt, lastPrompt}) {
-		$('home-last').hidden = $('home-recents').hidden = !lastPrompt;
+	function showHome({canStartProjectPrompt, hasRecentPrompts, lastPrompt}) {
+		$('home-last').hidden = !lastPrompt;
+		$('home-recents').hidden = !hasRecentPrompts;
 		if (lastPrompt) {
 			$('home-last-title').textContent = lastPrompt.title;
 			const metadata = [lastPrompt.project];

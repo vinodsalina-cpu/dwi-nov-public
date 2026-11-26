@@ -145,7 +145,7 @@ suite('Dwi Nov extension', () => {
 		const root = vscode.workspace.workspaceFolders![0];
 		const projectId = await views.initializeRoot(root.uri, 'Extension host fixture');
 		assert.ok(projectId);
-		assert.deepEqual(await views.homeState(), {canStartProjectPrompt: true}, 'Home omits the card when there is no saved prompt');
+		assert.deepEqual(await views.homeState(), {canStartProjectPrompt: true, hasRecentPrompts: false}, 'Home omits the card when there is no saved prompt');
 		const children = await views.getChildren();
 		assert.ok(children.some(node => node.label === 'Extension host fixture'), 'active project header is visible at the tree root');
 		assert.ok(children.some(node => node.label === 'New prompt'), 'active project actions are visible at the tree root');

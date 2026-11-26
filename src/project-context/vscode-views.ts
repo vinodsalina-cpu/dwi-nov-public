@@ -20,7 +20,7 @@ export type PendingContextReview = {
 	sources: ContextSource[];
 };
 export type HomePrompt = RecentPrompt & { project: string };
-export type HomeState = { canStartProjectPrompt: boolean; lastPrompt?: HomePrompt };
+export type HomeState = { canStartProjectPrompt: boolean; hasRecentPrompts: boolean; lastPrompt?: HomePrompt };
 const RECENT_PROJECTS_KEY = 'dwi.projectContext.hiddenProjects';
 const MAX_HIDDEN_PROJECTS = 100;
 const RECENT_LIMIT = 20;
@@ -476,16 +476,19 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 
 	async homeState(): Promise<HomeState> {
 		const {available, candidates} = await this.promptCandidates(false);
+		const state: HomeState = {canStartProjectPrompt: available.length > 0, hasRecentPrompts: false};
 		for (const {entry, header} of candidates) {
-			if (header.key.kind !== 'prompt') continue;
+			if (header.key.kind !== 'prompt' || (state.lastPrompt && header.summary.completed)) continue;
 			const record = await this.store.read(header.key).catch(() => undefined);
 			if (!record || record.summary.archivedAt || !savedDraftText(record.value)) continue;
-			return {canStartProjectPrompt: true, lastPrompt: {
-				projectId: entry.id, promptId: header.key.promptId, title: record.summary.title,
-				project: entry.record.summary.title, updatedAt: record.summary.updatedAt,
-			}};
+			state.lastPrompt ??= {projectId: entry.id, promptId: header.key.promptId, title: record.summary.title,
+				project: entry.record.summary.title, updatedAt: record.summary.updatedAt};
+			if (!record.summary.completed) {
+				state.hasRecentPrompts = true;
+				break;
+			}
 		}
-		return {canStartProjectPrompt: available.length > 0};
+		return state;
 	}
 
 	async workingPrompts(): Promise<RecentPrompt[]> {
