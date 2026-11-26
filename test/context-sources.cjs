@@ -32,6 +32,19 @@ test('scopes context to its draft branch and invalidates stale selections and co
 	assert.equal(send('open-copy', { key: 'another-draft', base: 'Export invoices.', text: 'Add tests.' }), 'accepted');
 	assert.deepEqual(workflow.contextSources, []);
 	assert.equal(workflow.setContextSources(branchId, workflow.contextSources, [note]), false);
+	const otherBranch = workflow.branchId;
+	assert.equal(workflow.setContextSources(otherBranch, workflow.contextSources, [note]), true);
+	const checkpoint = workflow.exportCheckpoint();
+	const reopened = new ReviewWorkflow();
+	assert.equal(reopened.restoreCheckpoint(checkpoint), true);
+	assert.deepEqual(reopened.contextSources, [note]);
+	assert.equal(reopened.dispatch({type: 'open-branch', id: branchId, version: reopened.snapshot.version,
+		revision: reopened.snapshot.revision}).status, 'accepted');
+	assert.deepEqual(reopened.contextSources, [rule]);
+	const malformed = structuredClone(checkpoint);
+	malformed.branches[0].contextSources = [null];
+	assert.equal(reopened.restoreCheckpoint(malformed), false);
+	assert.deepEqual(reopened.contextSources, [rule]);
 	assert.equal(send('open-branch', { id: branchId }), 'accepted');
 	assert.deepEqual(workflow.contextSources, [rule]);
 	assert.equal(workflow.setContextSources(branchId, workflow.contextSources, []), true);

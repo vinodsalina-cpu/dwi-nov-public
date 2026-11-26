@@ -71,7 +71,7 @@ export type ReviewCheckpoint = Readonly<{
 	initial: DraftSnapshot;
 	current: DraftTimeline;
 	activeBranch: number;
-	branches: readonly Readonly<{ id: number; timeline: DraftTimeline; title: string; copyKey?: string; input?: string }> [];
+	branches: readonly Readonly<{ id: number; timeline: DraftTimeline; title: string; copyKey?: string; input?: string; contextSources?: readonly ContextSource[] }> [];
 	copyKey?: string;
 	input?: string;
 	contextSources: readonly ContextSource[];
@@ -251,6 +251,7 @@ export class ReviewWorkflow {
 
 	exportCheckpoint(): ReviewCheckpoint {
 		const saved = [...this.branches].map(([id, branch]) => ({ id, timeline: branch.timeline, title: branch.title,
+			...(this.sourcesByBranch.has(id) && {contextSources: this.sourcesByBranch.get(id)}),
 			...(branch.copyKey !== undefined && {copyKey: branch.copyKey}), ...(branch.input !== undefined && {input: branch.input}),
 			...('rewrite' in branch.stage && {proposal: this.proposalCheckpoint(branch.stage, branch.proposalBase)}) }));
 		return structuredClone({ schemaVersion: 1, initial: this.draft.checkpointInitial(), current: this.draft.timeline(),
@@ -366,7 +367,8 @@ export class ReviewWorkflow {
 				!index(input.activeBranch) || !Array.isArray(input.branches) || !validContext(input.contextSources) ||
 				(input.input !== undefined && !validString(input.input)) || (input.copyKey !== undefined && !validString(input.copyKey)) || typeof input.interrupted !== 'boolean' ||
 				!input.branches.every(branch => record(branch) && index(branch.id) && branch.id !== input.activeBranch && validTimeline(branch.timeline) && validString(branch.title) &&
-					(branch.copyKey === undefined || validString(branch.copyKey)) && (branch.input === undefined || validString(branch.input)))) return false;
+					(branch.copyKey === undefined || validString(branch.copyKey)) && (branch.input === undefined || validString(branch.input)) &&
+					(branch.contextSources === undefined || validContext(branch.contextSources)))) return false;
 			if (new Set(input.branches.map((branch: any) => branch.id)).size !== input.branches.length ||
 				input.branches.some((branch: any) => branch.proposal !== undefined && !record(branch.proposal)) ||
 				(input.proposal !== undefined && !record(input.proposal))) return false;
@@ -416,6 +418,7 @@ export class ReviewWorkflow {
 		if (checkpoint.contextSources.length) this.sourcesByBranch.set(this.activeBranch, checkpoint.contextSources);
 		for (const branch of checkpoint.branches) {
 			if (branch.id === this.activeBranch) continue;
+			if (branch.contextSources?.length) this.sourcesByBranch.set(branch.id, branch.contextSources);
 			const restoredStage = restoredProposals.get(branch.id) ?? {phase: 'ready' as const};
 			this.branches.set(branch.id, { timeline: branch.timeline, stage: restoredStage, title: branch.title,
 				copyKey: branch.copyKey, input: branch.input,
