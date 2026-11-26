@@ -94,13 +94,14 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		return true;
 	};
 	const flushOrResolveConflict = async (): Promise<'ready' | 'stay' | 'scratch'> => {
+		const original = promptBinding;
 		try { await flushPrompt(); return 'ready'; } catch (error) {
-			const choice = await vscode.window.showErrorMessage(`This prompt changed elsewhere. Your current text is still available.`, 'Keep Editing', 'Copy to Scratch', 'Save as New Project Prompt');
-			if (choice === 'Keep Editing' || !choice) return 'stay';
+			const choice = await vscode.window.showErrorMessage(`Could not save this prompt: ${error instanceof Error ? error.message : String(error)}. Your current text is still available.`, 'Keep Editing', 'Copy to Scratch', 'Save as New Project Prompt');
+			if (promptBinding !== original || choice === 'Keep Editing' || !choice) return 'stay';
 			if (choice === 'Copy to Scratch') { workflow.cancel(); await persistBinding(); lastSaved = ''; return 'scratch'; }
 			if (choice === 'Save as New Project Prompt' && promptBinding && projectViews) {
 				const title = await vscode.window.showInputBox({prompt: 'Title for the new project prompt'});
-				if (!title?.trim()) return 'stay';
+				if (!title?.trim() || promptBinding !== original) return 'stay';
 				const checkpoint = workflow.exportCheckpoint();
 				const created = await createProjectPrompt(promptBinding.projectId, title.trim(), checkpoint);
 				await persistBinding(created); lastSaved = JSON.stringify(checkpoint); return 'ready';
@@ -244,7 +245,26 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		vscode.commands.registerCommand('dwiNov.openRecents', async () => { ++actionGeneration; await safe('Could not open Recents', async () => { await openPage('recents'); }); }),
 	];
 	if (projectViews) subscriptions.push(
-		vscode.workspace.onDidChangeWorkspaceFolders(() => { const gen = ++actionGeneration; void safe('Could not reconcile project context', async () => { await reconcile(); if (promptBinding && !await projectViews.verifyOwningProject(promptBinding.projectId) && gen === actionGeneration) { const result = await flushOrResolveConflict(); workflow.cancel(); await persistBinding(); if (result !== 'scratch') { hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; } } }); }),
+		vscode.workspace.onDidChangeWorkspaceFolders(() => {
+			const generation = ++actionGeneration;
+			const binding = promptBinding;
+			void safe('Could not reconcile project context', async () => {
+				await reconcile();
+				if (!binding || binding !== promptBinding || generation !== actionGeneration) return;
+				const available = await projectViews.verifyOwningProject(binding.projectId);
+				if (binding !== promptBinding || generation !== actionGeneration) return;
+				if (available) {
+					await flushPrompt();
+					return;
+				}
+				const result = await flushOrResolveConflict();
+				if (result !== 'ready' || binding !== promptBinding || generation !== actionGeneration) return;
+				if (JSON.stringify(workflow.exportCheckpoint()) !== lastSaved) return;
+				workflow.cancel();
+				await persistBinding();
+				hydrating = true; workflow.restoreCheckpoint(null); hydrating = false; lastSaved = '';
+			});
+		}),
 		vscode.workspace.onDidGrantWorkspaceTrust(() => { void reconcile(); }),
 		vscode.window.onDidChangeActiveTextEditor(() => { void reconcile(); }),
 		vscode.window.registerWebviewViewProvider('dwi.projectContext',
