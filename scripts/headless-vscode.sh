@@ -178,6 +178,7 @@ case "${1:-}" in
     installed=$(container exec -u coder -e HOME=/home/coder "$id" /usr/share/code/bin/code --user-data-dir=/home/coder/.dwi-test-profile --extensions-dir=/home/coder/.dwi-test-extensions --list-extensions --show-versions)
     [[ "$installed" == dwi-nov.dwi-nov@* && "$installed" != *$'\n'* ]] || { echo "Unexpected extension list: $installed" >&2; exit 1; }
     container exec -d -u coder -e HOME=/home/coder -e DISPLAY=:99 "$id" /usr/share/code/code --disable-gpu --disable-updates --user-data-dir=/home/coder/.dwi-test-profile --extensions-dir=/home/coder/.dwi-test-extensions --new-window /home/coder/workspace >/dev/null
+    container exec "$id" rm -f /tmp/dwi-test.vsix
     echo "Installed VSIX SHA-256: $guest_hash"
     echo "Installed extension: $installed"
     ;;
