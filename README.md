@@ -32,7 +32,7 @@ For a Windows VSIX build, upload `modernbert-v13.zip` to the same project's gene
 
 ### Local Linux test suites
 
-Stage the target Git worktree with the shared runner helper as described in [AGENTS.md](AGENTS.md). Install the locked dependencies in the guest and run `npm run test:review` and `npm run test:project-context` there. For extension-host coverage, use the [sandboxed VS Code 1.109.0 command](docs/project-context-verification.md#reproduce-the-direct-sandboxed-extension-host-run) after packaging the staged worktree.
+Stage the target Git worktree with the shared runner helper as described in [AGENTS.md](AGENTS.md). Install the locked dependencies in the guest and run `npm run test:review` and `npm run test:project-context` there. For extension-host coverage, use the [sandboxed VS Code 1.109.0 command](docs/project-context-verification.md#reproduce-the-direct-sandboxed-extension-host-run) after packaging the staged worktree. For the prompt lifecycle regressions, run the same sandboxed extension host with a fresh profile, a disposable workspace containing two local folders, and `/home/coder/workspace/test/prompt-lifecycle.e2e.cjs` in the runner's files list.
 
 ## Review a request
 
