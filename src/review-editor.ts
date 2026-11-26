@@ -368,6 +368,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		const recentsScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-recents.js'));
 		const mappingScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'mapping-editor.js'));
 		const previewBody = readFileSync(join(this.extensionUri.fsPath,'media','rule-editor.html'),'utf8');
+		const tagsScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'draft-tags.js'));
 		const treeScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-tree.js'));
 		const questionScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-clarification.js'));
 		const stylesheet = webview.asWebviewUri(vscode.Uri.joinPath(media, 'review-editor.css'));
@@ -454,6 +455,21 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 				</div>
 				</header>
 				<div class="writing">
+					<div id="draft-tags" hidden>
+						<div id="tag-prefix">
+							<button type="button" id="tag-task" hidden></button>
+							<button type="button" id="tag-criticality" hidden></button>
+							<div id="tag-picker" hidden>
+								<span aria-hidden="true">/</span>
+								<input id="tag-query" role="combobox" aria-labelledby="tag-label" aria-expanded="false" aria-autocomplete="list" aria-controls="tag-options" autocomplete="off" spellcheck="false">
+							</div>
+						</div>
+						<div id="tag-menu">
+							<label for="tag-query" id="tag-label">Task</label>
+							<div id="tag-options" role="listbox" aria-labelledby="tag-label"></div>
+							<span id="tag-empty" role="status" hidden>No matches</span>
+						</div>
+					</div>
 					<div id="source" role="textbox" aria-label="Edit original wording" aria-multiline="true" contenteditable="plaintext-only" spellcheck="false" hidden></div>
 					<textarea id="request" aria-label="Request" spellcheck="false" disabled></textarea>
 					<textarea id="step-input" aria-label="Original input" spellcheck="false" hidden></textarea>
@@ -579,6 +595,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 	<script nonce="${nonce}" src="${mappingScript}"></script>
 	<script nonce="${nonce}" src="${questionScript}"></script>
 	<script nonce="${nonce}" src="${treeScript}"></script>
+	<script nonce="${nonce}" src="${tagsScript}"></script>
 	<script nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;

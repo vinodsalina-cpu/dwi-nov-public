@@ -48,7 +48,7 @@ const instructions = [
 	'Use empty lists for absent fields. Keep the result concise.',
 ].join(' ');
 
-function taskLabel(value: unknown): value is TaskLabel {
+export function taskLabel(value: unknown): value is TaskLabel {
 	return taskLabels.some(label => label === value);
 }
 

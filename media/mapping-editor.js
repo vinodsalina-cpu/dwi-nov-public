@@ -103,8 +103,6 @@ function createMappingEditor(api) {
 		const form=$('fields'); form.replaceChildren();
 		const group = name => { const f=el('fieldset');f.append(el('legend',name));form.append(f);return f; };
 		group('Root intent').append(select('Root intent',[...source.tasks,'SEQUENCE','MULTI_INTENT','CONTEXT','UNKNOWN'],draft.root_intent,x=>{draft.root_intent=x;}));
-		const label=el('label'),needs=el('input'); needs.type='checkbox';needs.checked=draft.needs_context;
-		needs.addEventListener('change',()=>{draft.needs_context=needs.checked;remember();});label.append(needs,' Needs context');form.append(label);
 		function populate(key, f) {
 			f.dataset.field = key;
 			f.replaceChildren(el('legend', listTitles[key]));

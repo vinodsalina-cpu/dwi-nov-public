@@ -230,6 +230,7 @@ module.exports = async function verifySidebar() {
 		assert.equal(panel.el('request').hidden, false);
 		assert.equal(panel.el('request').ownerDocument.getElementById('result-pane'), null);
 		assert.equal(panel.el('review').disabled, true);
+		require('./draft-tags.cjs')(panel);
 		for (const text of ['...', 'The file is ready.', '  I do it my way  ', 'I do it my way\u0301']) {
 			panel.type(text);
 			await ensure(() => panel.snapshot.text === text, 'input below the review threshold');
@@ -328,6 +329,7 @@ module.exports = async function verifySidebar() {
 		assert.deepEqual([...rule.el('summary').querySelectorAll('h3')].map(h=>h.textContent),['Objective']);
 		rule.el('details').open = true;
 		const form = rule.el('fields');
+		assert.equal(form.textContent.includes('Needs context'), false);
 		const fields = title => [...form.querySelectorAll('fieldset')].find(field => field.querySelector('legend').textContent === title);
 		for (const label of ['Targets','Scope','Conditions','Exceptions','Constraints','Quantities','Comparators','Literals','Unresolved points','Supporting quotes']) assert.ok(fields(label),label);
 		function enter(input,value) { input.value=value;input.dispatchEvent(new input.ownerDocument.defaultView.Event('input',{bubbles:true})); }

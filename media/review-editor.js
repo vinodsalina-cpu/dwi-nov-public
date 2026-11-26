@@ -50,6 +50,8 @@
 	let previewId = 0;
 	let archiveRequest;
 	let readyCopyVersion, readyCopyResult;
+	const tags = createDraftTags({editor, stagedInput, snapshot: () => snapshot,
+		busy: () => !!pending || localBase !== undefined, save: value => send('set-draft-tags', {tags: value, previous: snapshot.tags ?? {}, stepId: snapshot.stepIds[0]})});
 	const visibleEditor = () => [editor, source, stagedInput, rewriteText].find(field => !field.hidden);
 	const currentWording = () => wordingDrafts.find(item => sameProposal(item, snapshot?.rewrite));
 	// Textareas normalize CRLF on read. Until an input event, keep the host's exact string.
@@ -391,7 +393,7 @@
 		}
 		$('history').disabled = !snapshot || !(listedBranches.length || snapshot.approvals.length || snapshot.history.canRestore);
 		editor.disabled = !snapshot;
-		editor.readOnly = Boolean(pending && pending.type !== 'edit');
+		editor.readOnly = Boolean(pending && pending.type !== 'edit' && pending.type !== 'set-draft-tags');
 		$('review').disabled = blocked || (pageStep === 2 ? checking() || (!snapshot?.rewrite && snapshot?.batch && !snapshot.canNext && snapshot.batch.status !== 'failed') : revisitingInput() ? editingInput() && !inputCheck?.canNext : !snapshot?.canNext);
 		stagedInput.readOnly = Boolean(pending);
 		if (revisitingInput() || pageStep === 3) {
@@ -540,6 +542,7 @@
 		editor.hidden = pageStep !== 1 || revisitingInput();
 		stagedInput.hidden = !revisitingInput();
 		source.hidden = pageStep !== 2;
+		tags.render(pageStep === 1);
 		document.querySelector('.workbench').classList.toggle('step-three', pageStep >= 3);
 		mappingReview.hidden = pageStep !== 4;
 		$('copy-prompt').hidden = pageStep !== 4 || !snapshot.preview || !$('clarify').hidden || snapshot.preview.text === undefined;
@@ -685,6 +688,7 @@
 		const action = pending && data.requestId === pending.requestId ? pending : undefined;
 		if (!action && snapshot && data.version <= snapshot.version) return;
 		if (action) {
+			if (action.type === 'set-draft-tags') tags.acknowledge(data.status);
 			reviewTree.result(action.type,data.status);
 			if (action.type === 'choose' && data.status !== 'accepted') closeIssue();
 			clearTimeout(ackTimer);

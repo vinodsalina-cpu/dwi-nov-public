@@ -419,3 +419,23 @@ textarea.clarification-answer { resize: vertical; min-block-size: 3.35em; }
 #mapping-review pre { white-space: pre-wrap; }
 #mapping-review p:empty { display: none; }
 #copy-prompt, #answer-next { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+
+/* Indent only the first formatted line. The prefix scrolls out with that line. */
+.writing:has(> #draft-tags:not([hidden])) { position: relative; overflow: clip; }
+.writing:has(> #draft-tags:not([hidden])) > :is(#request, #step-input) {
+	text-indent: calc(5px + var(--tag-width, 0px));
+}
+#draft-tags { position: absolute; z-index: 1; inset-block-start: calc(4px - var(--tag-scroll, 0px)); inset-inline: 6px; pointer-events: none; }
+#tag-prefix { display: flex; align-items: center; gap: 2px; inline-size: max-content; max-inline-size: 60%; pointer-events: auto; }
+#tag-prefix > button { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+	color: var(--muted); background: transparent; border: 1px solid var(--edge); border-radius: 4px; padding: 1px 3px; }
+#tag-prefix:has(#tag-picker:not([hidden])) > button, #draft-tags:has(#tag-picker[hidden]) > #tag-menu { display: none; }
+#tag-picker { display: flex; align-items: baseline; inline-size: 12ch; max-inline-size: 100%; padding-inline: 3px;
+	border: 1px solid var(--vscode-focusBorder); color: var(--vscode-input-foreground); background: var(--vscode-input-background); }
+#tag-query { min-inline-size: 0; inline-size: 100%; font: inherit; outline: 0; padding: 0; border: 0; color: inherit; background: transparent; }
+#tag-menu { pointer-events: auto; margin-block-start: 2px; padding: 4px; color: var(--vscode-editorWidget-foreground);
+	background: var(--vscode-editorWidget-background, var(--panel)); border: 1px solid var(--edge); }
+#tag-label { display: block; font-size: .9em; }
+#tag-options { max-height: 9em; overflow-y: auto; }
+#tag-options [role="option"] { padding: 3px 6px; cursor: pointer; }
+#tag-options [aria-selected="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }

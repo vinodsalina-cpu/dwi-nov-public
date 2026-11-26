@@ -7,7 +7,7 @@ import { hasPlausibleWording, isWordReplacement, meetsDraftMinimums, originalSpa
 import { combinePreview } from './draft-preview';
 import { createHarperReviewer, type HarperReview } from './harper-review';
 import { QwenRewriteError, rewriteWithQwen } from './qwen-rewrite';
-import { mapPrompt, readPromptMapping, type PromptMapping } from './prompt-mapping';
+import { mapPrompt, readPromptMapping, taskLabel, taskLabels, type PromptMapping } from './prompt-mapping';
 import { RequestReview, type DraftSnapshot, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
 import { applyEditResult, createEditRequest, createSourceSnapshot, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceSnapshot } from './edit-contract';
 import { createRewriteRequest } from './rewrite-request';
@@ -60,7 +60,13 @@ type Stage = Ready | ActiveJob
 	| { phase: 'confirmed'; base: Ready; rewrite: Proposal & { confirmed: string } };
 type RestoredProposal = ProposedStage | Extract<Stage, {phase: 'confirmed'}>;
 type ReviewBatch = { status: 'checking' | 'ready' | 'needs-text' | 'failed'; issues: TextIssue[] };
-type SavedBranch = { timeline: DraftTimeline; stage: Exclude<Stage, ActiveJob>; title: string; copyKey?: string; input?: string; batch?: ReviewBatch; proposalBase?: DraftTimeline };
+type DraftTags = Readonly<{task?: typeof taskLabels[number]; criticality?: 'low' | 'medium' | 'high'}>;
+function validTags(value: unknown): value is DraftTags {
+	return record(value) && Object.keys(value).every(key => key === 'task' || key === 'criticality') &&
+		(value.task === undefined || taskLabel(value.task)) &&
+		(value.criticality === undefined || value.criticality === 'low' || value.criticality === 'medium' || value.criticality === 'high');
+}
+type SavedBranch = { tags?: DraftTags; timeline: DraftTimeline; stage: Exclude<Stage, ActiveJob>; title: string; copyKey?: string; input?: string; batch?: ReviewBatch; proposalBase?: DraftTimeline };
 type ProposalCheckpoint = Readonly<{ source: {id: string; revision: number; text: string}; envelope: unknown; reviewBase: DraftTimeline;
 	previousWordings: readonly string[]; proposed: string; checkedWording?: string; review: {wording: string; status: 'ready' | 'failed'; groups: Checked['groups']};
 	confirmed?: string; confirmationKind?: 'proposal' | 'source' | 'edited'; mapping?: {wording: string; parsed: PromptMapping; frame: PromptMapping; answers?: Answer[]; editVersion: number} }>;
@@ -68,10 +74,11 @@ type ProposalCheckpoint = Readonly<{ source: {id: string; revision: number; text
 /** Versioned JSON-safe user work. Runtime engines, jobs, and derived checks are deliberately absent. */
 export type ReviewCheckpoint = Readonly<{
 	schemaVersion: 1;
+	tags?: DraftTags;
 	initial: DraftSnapshot;
 	current: DraftTimeline;
 	activeBranch: number;
-	branches: readonly Readonly<{ id: number; timeline: DraftTimeline; title: string; copyKey?: string; input?: string }> [];
+	branches: readonly Readonly<{ id: number; tags?: DraftTags; timeline: DraftTimeline; title: string; copyKey?: string; input?: string }> [];
 	copyKey?: string;
 	input?: string;
 	contextSources: readonly ContextSource[];
@@ -81,6 +88,7 @@ export type ReviewCheckpoint = Readonly<{
 }>;
 
 export type WorkerInput = Readonly<{
+	tags?: DraftTags;
 	version: number; revision: number; proposalId: number; sourceText: string; wording: string;
 	approval: Readonly<{ kind: 'proposal' | 'source' | 'edited'; jobId: string; source: ReturnType<typeof sourceRef> }>;
 	changes: readonly TextChange[]; provenance: readonly Provenance[]; editResult: AppliedRewrite;
@@ -88,6 +96,7 @@ export type WorkerInput = Readonly<{
 }>;
 export type ReviewCommand = { type: 'sync' } | (Readonly<{ version: number; revision: number }> & (
 	| { type: 'edit'; text: string }
+	| { type: 'set-draft-tags'; tags: DraftTags; previous: DraftTags; stepId: string }
 	| { type: 'next' | 'start-review' | 'rewrite-reviewed' | 'use-reviewed-wording' | 'retry-text-review' }
 	| { type: 'choose'; start: number; end: number; replacement: string; custom?: boolean; apply?: boolean }
 	| { type: 'replacement-clipped'; start: number; end: number }
@@ -185,6 +194,7 @@ export class ReviewWorkflow {
 	private readonly branches = new Map<number, SavedBranch>();
 	private nextBranch = 0;
 	private activeBranch = 0;
+	private tags?: DraftTags;
 	private readonly traceIds = new Map<number, string[]>();
 	get stepIds() {
 		let ids = this.traceIds.get(this.activeBranch);
@@ -250,10 +260,10 @@ export class ReviewWorkflow {
 	constructor(private readonly services: ReviewServices = localServices, private readonly capture?: LogCapture) {}
 
 	exportCheckpoint(): ReviewCheckpoint {
-		const saved = [...this.branches].map(([id, branch]) => ({ id, timeline: branch.timeline, title: branch.title,
+		const saved = [...this.branches].map(([id, branch]) => ({ ...(branch.tags && {tags: branch.tags}), id, timeline: branch.timeline, title: branch.title,
 			...(branch.copyKey !== undefined && {copyKey: branch.copyKey}), ...(branch.input !== undefined && {input: branch.input}),
 			...('rewrite' in branch.stage && {proposal: this.proposalCheckpoint(branch.stage, branch.proposalBase)}) }));
-		return structuredClone({ schemaVersion: 1, initial: this.draft.checkpointInitial(), current: this.draft.timeline(),
+		return structuredClone({ ...(this.tags && {tags: this.tags}), schemaVersion: 1, initial: this.draft.checkpointInitial(), current: this.draft.timeline(),
 			activeBranch: this.activeBranch, branches: saved, input: this.input, contextSources: this.contextSources,
 			...(this.activeBranch !== 0 && {copyKey: this.activeCopyKey}),
 			...(this.clarifications.size && {clarifications: [...this.clarifications].map(([branch, state]) => ({branch, history: state.history}))}),
@@ -362,10 +372,10 @@ export class ReviewWorkflow {
 				current: { current: { text: '', approvals: [], choices: [], repeatedWords: [], inTextReview: false, reviewed: false }, past: [], future: [] },
 				activeBranch: 0, branches: [], contextSources: [], interrupted: false };
 		} else {
-			if (!record(input) || input.schemaVersion !== 1 || !validSnapshot(input.initial) || !validTimeline(input.current) ||
+			if (!record(input) || (input.tags !== undefined && !validTags(input.tags)) || input.schemaVersion !== 1 || !validSnapshot(input.initial) || !validTimeline(input.current) ||
 				!index(input.activeBranch) || !Array.isArray(input.branches) || !validContext(input.contextSources) ||
 				(input.input !== undefined && !validString(input.input)) || (input.copyKey !== undefined && !validString(input.copyKey)) || typeof input.interrupted !== 'boolean' ||
-				!input.branches.every(branch => record(branch) && index(branch.id) && branch.id !== input.activeBranch && validTimeline(branch.timeline) && validString(branch.title) &&
+				!input.branches.every(branch => record(branch) && index(branch.id) && branch.id !== input.activeBranch && (branch.tags === undefined || validTags(branch.tags)) && validTimeline(branch.timeline) && validString(branch.title) &&
 					(branch.copyKey === undefined || validString(branch.copyKey)) && (branch.input === undefined || validString(branch.input)))) return false;
 			if (new Set(input.branches.map((branch: any) => branch.id)).size !== input.branches.length ||
 				input.branches.some((branch: any) => branch.proposal !== undefined && !record(branch.proposal)) ||
@@ -410,6 +420,7 @@ export class ReviewWorkflow {
 		for (const [branch, state] of restoredClarifications) this.clarifications.set(branch, state);
 		this.draft.reset(checkpoint.initial);
 		this.draft.resume(checkpoint.current, !checkpoint.interrupted || restoredProposals.has(checkpoint.activeBranch));
+		this.tags = checkpoint.tags;
 		this.activeBranch = checkpoint.activeBranch; this.nextBranch = this.activeBranch;
 		this.restoredClarification = this.clarifications.has(this.activeBranch);
 		this.input = checkpoint.input; this.activeCopyKey = (checkpoint as ReviewCheckpoint & {copyKey?: string}).copyKey;
@@ -417,7 +428,7 @@ export class ReviewWorkflow {
 		for (const branch of checkpoint.branches) {
 			if (branch.id === this.activeBranch) continue;
 			const restoredStage = restoredProposals.get(branch.id) ?? {phase: 'ready' as const};
-			this.branches.set(branch.id, { timeline: branch.timeline, stage: restoredStage, title: branch.title,
+			this.branches.set(branch.id, { tags: branch.tags, timeline: branch.timeline, stage: restoredStage, title: branch.title,
 				copyKey: branch.copyKey, input: branch.input,
 				proposalBase: 'rewrite' in restoredStage ? this.rewriteBases.get(restoredStage.rewrite.result) : undefined });
 			this.nextBranch = Math.max(this.nextBranch, branch.id);
@@ -438,7 +449,7 @@ export class ReviewWorkflow {
 		const clarification = this.visibleClarification;
 		const step = clarification?.history.path[clarification.history.position];
 		return structuredClone({
-			version: this.version, revision: draft.revision, text: draft.text, state: draft.state, stepIds: this.stepIds,
+			...(this.tags && {tags: this.tags}), version: this.version, revision: draft.revision, text: draft.text, state: draft.state, stepIds: this.stepIds,
 			canNext: this.canNext(), entryStatus: this.entryStatus, input: this.submittedInput, batch: this.batch && { ...this.batch, expanded: draft.inTextReview },
 			phase: this.batch ? (stage.phase === 'ready' ? 'text-review' as const : stage.phase) :
 				'rewrite' in stage ? stage.phase : draft.state === 'editor' ? 'draft' as const : draft.state === 'review' ? 'review' as const : stage.phase,
@@ -472,7 +483,7 @@ export class ReviewWorkflow {
 		const provenance = kind === 'proposal' ? result.provenance :
 			[{ output: { start: 0, end: confirmed.length }, source: kind === 'source' ? { start: 0, end: text.length } : null }];
 		const saved = this.sessionMappings.get(result);
-		return structuredClone({ version, revision, proposalId: id, sourceText: text, wording: confirmed,
+		return structuredClone({ ...(this.tags && {tags: this.tags}), version, revision, proposalId: id, sourceText: text, wording: confirmed,
 			...(saved?.wording === confirmed && saved.result.editVersion > 0 && {mapping: saved.result.frame}),
 			approval: { kind, jobId: result.jobId, source: sourceRef(source) }, changes, provenance, editResult: result });
 	}
@@ -816,7 +827,7 @@ export class ReviewWorkflow {
 		const tip = timeline.future[0] ?? timeline.current;
 		const title = resting.phase === 'confirmed' ? resting.rewrite.confirmed :
 			projectText(tip.text, [...tip.choices].sort((a, b) => a.start - b.start)).text;
-		this.branches.set(this.activeBranch, { timeline, stage: resting, title, copyKey: this.activeCopyKey, input: this.input, batch: batch ?? undefined,
+		this.branches.set(this.activeBranch, { tags: this.tags, timeline, stage: resting, title, copyKey: this.activeCopyKey, input: this.input, batch: batch ?? undefined,
 			proposalBase: 'rewrite' in resting ? this.rewriteBases.get(resting.rewrite.result) : undefined });
 	}
 
@@ -825,6 +836,7 @@ export class ReviewWorkflow {
 		this.park();
 		this.branches.delete(id);
 		this.activeBranch = id;
+		this.tags = branch.tags;
 		this.restoredClarification = this.clarifications.has(id);
 		this.activeCopyKey = branch.copyKey;
 		this.stopEffect();
@@ -993,6 +1005,20 @@ export class ReviewWorkflow {
 		if (message.type === 'sync') return accepted;
 		if (!index(message.version) || !index(message.revision)) return invalid;
 		const { draft, stage } = this;
+		if (message.type === 'set-draft-tags') {
+			const tags = message.tags;
+			if (!validTags(tags) || !validTags(message.previous)) return invalid;
+			// A background text check can advance the version without changing either tag.
+			if (message.stepId !== this.stepIds[0] || message.revision !== draft.revision ||
+				message.previous.task !== this.tags?.task || message.previous.criticality !== this.tags?.criticality) {
+				return {status: 'stale', notice: 'The draft changed. Select the tag again.'};
+			}
+			if (!tags.task && tags.criticality && tags.criticality !== this.tags?.criticality) return blocked;
+			this.tags = tags.task || tags.criticality ? {
+				...(tags.task && {task: tags.task}), ...(tags.criticality && {criticality: tags.criticality}),
+			} : undefined;
+			return this.commit(this.notice);
+		}
 		// Text revision guards offsets. Version also guards approvals, history, proposals and job ownership.
 		if (message.version !== this.version || message.revision !== draft.revision) {
 			return { status: 'stale', notice: 'The review changed. Use the current version.' };
@@ -1072,7 +1098,7 @@ export class ReviewWorkflow {
 			const copy = new RequestReview('');
 			copy.edit(message.base);
 			copy.edit(message.text);
-			return this.openBranch(++this.nextBranch, { timeline: copy.timeline(), stage: { phase: 'ready' }, title: message.text, copyKey: message.key });
+			return this.openBranch(++this.nextBranch, { tags: this.tags, timeline: copy.timeline(), stage: { phase: 'ready' }, title: message.text, copyKey: message.key });
 		}
 		if (this.batch && !['edit', 'undo', 'redo', 'drop-action', 'restore', 'revoke', 'validate', 'next', 'choose', 'replacement-clipped', 'retry-text-review',
 			'rewrite-reviewed', 'use-reviewed-wording', 'cancel', 'confirm-rewrite', 'keep-draft', 'rewrite-input', 'check-mapping', 'save-mapping', 'answer-question', 'back-from-mapping'].includes(message.type)) return blocked;
