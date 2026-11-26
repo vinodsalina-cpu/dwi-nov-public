@@ -220,17 +220,47 @@ export class ProjectContextService {
     }
 
     const summary = this.summary(title ?? record.summary.title, record.summary);
-    if (agentReadyCopy !== undefined) summary.completed = true;
-    else if (record.value.agentReadyCopy !== undefined && JSON.stringify(record.value.checkpoint) !== JSON.stringify(checkpoint)) {
-      summary.completed = false;
+    const changed = JSON.stringify(record.value.checkpoint) !== JSON.stringify(checkpoint);
+    const value = { ...record.value, checkpoint: copy(checkpoint) };
+    if (agentReadyCopy !== undefined) {
+      summary.completed = true;
+      value.agentReadyCopy = agentReadyCopy;
+      value.agentReadyCopyCurrent = true;
+    } else if (changed) {
+      if (summary.completed) summary.completed = false;
+      if (value.agentReadyCopy !== undefined) value.agentReadyCopyCurrent = false;
     }
 
     return this.write(
       key,
       { ...record, revision: expectedRevision },
       summary,
-      { ...record.value, checkpoint: copy(checkpoint), ...(agentReadyCopy !== undefined && { agentReadyCopy }) },
+      value,
     );
+  }
+
+  async readAgentReadyCopy(projectId: string, promptId: string): Promise<string | undefined> {
+    const record = await this.readPrompt(projectId, promptId);
+    if (!record || record.summary.archivedAt || !record.summary.completed || !isPromptValue(record.value)) return;
+    const text = record.value.agentReadyCopy;
+    if (!text || record.value.agentReadyCopyCurrent === false) return;
+    if (record.value.agentReadyCopyCurrent) return text;
+
+    // Older releases kept the last copy when the wording changed. Trace the immutable
+    // revisions to distinguish finalizing this checkpoint from manually marking it done.
+    let current = record;
+    while (current.revision > 1 && this.store.readRevision && isPromptValue(current.value)) {
+      const previous = await this.store.readRevision(current.key, current.revision - 1);
+      if (!previous || !isPromptValue(previous.value)) return;
+      if (previous.value.agentReadyCopy !== text) return text;
+      if (JSON.stringify(previous.value.checkpoint) !== JSON.stringify(current.value.checkpoint)) {
+        return current.summary.completed ? text : undefined;
+      }
+      if (current.summary.completed && !previous.summary.completed && current.summary.updatedAt !== previous.summary.updatedAt) return text;
+      if (previous.value.agentReadyCopyCurrent !== undefined) return previous.value.agentReadyCopyCurrent ? text : undefined;
+      current = previous;
+    }
+    return undefined;
   }
 
   async markComplete(projectId: string, promptId: string, completed = true, expectedRevision?: number): Promise<StoredRecord> {

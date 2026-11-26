@@ -97,6 +97,11 @@ export class FileRecordStore implements RecordStore {
 		if (!found.record && found.anySlot) throw new RecordCorruptionError('No valid committed version exists for this record');
 		return found.record;
 	}
+	async readRevision(key: RecordKey, revision: number): Promise<StoredRecord | undefined> {
+		validateKey(key);
+		if (!Number.isSafeInteger(revision) || revision < 1) throw new TypeError('Invalid revision');
+		return this.readSlot(key, revision, join(this.recordDir(key), String(revision)));
+	}
 	async readProjectRevisions(projectId: string, limit: number): Promise<StoredRecord[]> {
 		const key: RecordKey = { kind: 'project', projectId };
 		validateKey(key);

@@ -233,6 +233,8 @@ class MemoryStore {
   assert.equal(revised.summary.completed, false);
   assert.equal(revised.value.agentReadyCopy, exactCopy, 'new work preserves the last completed copy');
 
+  await firstWindow.markComplete(projectId, firstPrompt.key.promptId);
+  assert.equal(await firstWindow.readAgentReadyCopy(projectId, firstPrompt.key.promptId), undefined);
   const otherId = 'project-other';
   assert.equal((await firstWindow.listRecents(otherId)).length, 0);
   await assert.rejects(() => firstWindow.createPrompt(otherId, 'isolated'), ProjectContextError);

@@ -332,9 +332,10 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		})),
 		vscode.commands.registerCommand('dwi.projectContext.copyFinal', (node?: PromptRef) => safe('Could not copy agent-ready prompt', async () => {
 			if (!node?.projectId || !node.promptId) return;
-			const record = await projectViews.readPrompt(node.projectId, node.promptId);
-			if (!record || !isPromptValue(record.value) || !record.value.agentReadyCopy) throw new Error('This prompt has no saved agent-ready copy.');
-			await vscode.env.clipboard.writeText(record.value.agentReadyCopy);
+			if (promptBinding?.projectId === node.projectId && promptBinding.promptId === node.promptId) await flushPrompt();
+			const text = await projectViews.readAgentReadyCopy(node.projectId, node.promptId);
+			if (!text) throw new Error('Finalize the current wording before copying an agent-ready prompt.');
+			await vscode.env.clipboard.writeText(text);
 		})),
 		vscode.commands.registerCommand('dwi.projectContext.archive', (node?: PromptRef) => safe('Could not archive prompt', async () => {
 			if (node?.projectId && node.promptId) await archivePrompt(node);

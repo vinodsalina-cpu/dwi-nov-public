@@ -162,8 +162,16 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		const prompts = await service.listPrompts(projectId, true);
 		if (group === 'projectContext.activeGroup' || group === 'projectContext.completedGroup' || group === 'projectContext.archivedGroup') {
 			const selected = group === 'projectContext.activeGroup' ? prompts.filter(item => !item.summary.archivedAt && !item.summary.completed) : group === 'projectContext.completedGroup' ? prompts.filter(item => !item.summary.archivedAt && item.summary.completed) : prompts.filter(item => !!item.summary.archivedAt);
-			return selected.map(item => ({ label: item.summary.title, description: item.summary.updatedAt, command: item.summary.archivedAt ? undefined : 'dwi.projectContext.open', projectId, promptId: item.key.kind === 'prompt' ? item.key.promptId : undefined,
-				contextValue: item.summary.archivedAt ? 'projectContext.archivedPrompt' : item.summary.completed ? 'projectContext.completedPrompt' : 'projectContext.prompt' }));
+			return Promise.all(selected.map(async item => {
+				const promptId = item.key.kind === 'prompt' ? item.key.promptId : undefined;
+				let contextValue = 'projectContext.prompt';
+				if (item.summary.archivedAt) contextValue = 'projectContext.archivedPrompt';
+				else if (item.summary.completed && promptId) {
+					contextValue = await service.readAgentReadyCopy(projectId, promptId) ? 'projectContext.completedPrompt' : 'projectContext.completedWithoutCopy';
+				}
+				return {label: item.summary.title, description: item.summary.updatedAt, projectId, promptId, contextValue,
+					command: item.summary.archivedAt ? undefined : 'dwi.projectContext.open'};
+			}));
 		}
 		const nodes: Node[] = [{ label: entry.record.summary.title, description: this.checkoutDescription(entry.root), contextValue: 'projectContext.projectHeader', collapsible: vscode.TreeItemCollapsibleState.None },
 			{ label: 'New prompt', command: 'dwi.projectContext.new', projectId, contextValue: 'projectContext.new' },
@@ -514,6 +522,10 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		return !!record && !record.summary.archivedAt;
 	}
 	async listRecentPrompts(projectId: string) { const { service } = await this.requireProject(projectId); return service.listRecents(projectId, RECENT_LIMIT); }
+	async readAgentReadyCopy(projectId: string, promptId: string) {
+		const {service} = await this.requireProject(projectId);
+		return service.readAgentReadyCopy(projectId, promptId);
+	}
 	async markComplete(projectId: string, promptId: string, expectedRevision?: number) { const { service } = await this.requireProject(projectId, true); const value = await service.markComplete(projectId, promptId, true, expectedRevision); await this.refresh(); return value; }
 	async archivePrompt(projectId: string, promptId: string, expectedRevision?: number) { const { service } = await this.requireProject(projectId, true); const value = await service.archivePrompt(projectId, promptId, expectedRevision); await this.refresh(); return value; }
 	async restorePrompt(projectId: string, promptId: string, expectedRevision?: number) { const { service } = await this.requireProject(projectId, true); const value = await service.restorePrompt(projectId, promptId, expectedRevision); await this.refresh(); return value; }
