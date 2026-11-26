@@ -79,6 +79,13 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		try { await task; } finally { if (queuedSave === serialized) { queuedSave = undefined; pendingSave = undefined; } }
 	};
 	const flushPrompt = async () => { clearTimeout(saveTimer); saveTimer = undefined; await saveTail; if (promptBinding) await saveNow(); };
+	const flushForListing = async (): Promise<string | undefined> => {
+		try { await flushPrompt(); }
+		catch (error) {
+			return 'The current draft could not be saved. Showing the last saved prompts. ' +
+				(error instanceof Error ? error.message : String(error));
+		}
+	};
 	const saveAgentReadyCopy = async (text: string, version: number): Promise<boolean> => {
 		const binding = promptBinding;
 		if (!binding || !projectViews) return false;
@@ -147,8 +154,9 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		openSettings: async () => { await vscode.commands.executeCommand('setContext', 'dwiNov.settingsTree', true); await vscode.commands.executeCommand('dwiNov.settings.focus'); },
 		openProjectContext,
 		async homeState() {
-			await flushPrompt().catch(() => undefined);
-			return await projectViews?.homeState() ?? {canStartProjectPrompt: false, hasRecentPrompts: false};
+			const saveWarning = await flushForListing();
+			const state = await projectViews?.homeState() ?? {canStartProjectPrompt: false, hasRecentPrompts: false};
+			return {...state, saveWarning};
 		},
 		async homeAction(action, lastPrompt) {
 			if (action === 'recents') { await openPage('recents'); return; }
@@ -178,8 +186,8 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 			await vscode.commands.executeCommand('dwi.projectContext.open', lastPrompt);
 		},
 		async recentPrompts() {
-			await flushPrompt().catch(() => undefined);
-			return await projectViews?.workingPrompts() ?? [];
+			const saveWarning = await flushForListing();
+			return {rows: await projectViews?.workingPrompts() ?? [], saveWarning};
 		},
 		async recentAction(action, prompt) {
 			if (!projectViews) return;

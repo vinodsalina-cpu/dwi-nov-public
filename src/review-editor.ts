@@ -30,9 +30,9 @@ type PanelServices = {
 	update(key: SettingKey, value: unknown): Promise<void>;
 	openSettings(): Promise<void>;
 	openProjectContext(): Promise<void>;
-	homeState(): Promise<HomeState>;
+	homeState(): Promise<HomeState & {saveWarning?: string}>;
 	homeAction(action: HomeAction, lastPrompt?: HomePrompt): Promise<void>;
-	recentPrompts(): Promise<RecentPrompt[]>;
+	recentPrompts(): Promise<{rows: RecentPrompt[]; saveWarning?: string}>;
 	recentAction(action: RecentAction, prompt: PromptRef): Promise<PromptSummary | void>;
 	saveAgentReadyCopy(text: string, version: number): Promise<boolean>;
 };
@@ -125,10 +125,10 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		this.clients.add(post);
 		const showRecents = async () => {
 			const request = ++recentsRequest;
-			const rows = await this.panels!.recentPrompts();
+			const {rows, saveWarning} = await this.panels!.recentPrompts();
 			if (request !== recentsRequest || this.route.page !== 'recents') return;
 			recentPrompts = rows;
-			post({type: 'recents-state', rows});
+			post({type: 'recents-state', rows, saveWarning});
 		};
 		const sidebarSnapshot = () => {
 			const state = workflow.snapshot;
@@ -170,10 +170,10 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 						case 'home-state': {
 							if (this.route.page !== 'home') return;
 							const request = ++homeRequest;
-							const {canStartProjectPrompt, hasRecentPrompts, lastPrompt} = await panels.homeState();
+							const {canStartProjectPrompt, hasRecentPrompts, lastPrompt, saveWarning} = await panels.homeState();
 							if (request !== homeRequest || this.route.page !== 'home') return;
 							homePrompt = lastPrompt;
-							post({type: 'home-state', state: {canStartProjectPrompt, hasRecentPrompts, lastPrompt: lastPrompt && {
+							post({type: 'home-state', state: {canStartProjectPrompt, hasRecentPrompts, saveWarning, lastPrompt: lastPrompt && {
 								title: lastPrompt.title, project: lastPrompt.project, updatedAt: lastPrompt.updatedAt,
 							}}});
 							return;

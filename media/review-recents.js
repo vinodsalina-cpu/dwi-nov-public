@@ -167,10 +167,10 @@ function createPromptRecents(send) {
 			closeMenu();
 			if (summary.open) summary.close();
 		},
-		update(items) {
+		update(items, saveWarning) {
 			rows = items;
 			pending = false;
-			status.textContent = rows.length ? '' : 'No drafts to continue.';
+			status.textContent = saveWarning ?? (rows.length ? '' : 'No drafts to continue.');
 			render(true);
 		},
 		summarise(data) {

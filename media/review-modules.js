@@ -49,7 +49,8 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 	function updateLogButton() {
 		$('open-logs').hidden = !settings.enabled || !$('settings-page').hidden;
 	}
-	function showHome({canStartProjectPrompt, hasRecentPrompts, lastPrompt}) {
+	function showHome({canStartProjectPrompt, hasRecentPrompts, lastPrompt, saveWarning}) {
+		homeStatus.textContent = saveWarning ?? '';
 		$('home-last').hidden = !lastPrompt;
 		$('home-recents').hidden = !hasRecentPrompts;
 		if (lastPrompt) {
@@ -185,7 +186,7 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 			switch (data?.type) {
 				case 'panel-page': navigate(data); break;
 				case 'home-state': if (page === 'home') showHome(data.state); break;
-				case 'recents-state': if (page === 'recents') recents.update(data.rows); break;
+				case 'recents-state': if (page === 'recents') recents.update(data.rows, data.saveWarning); break;
 				case 'recents-summary': if (page === 'recents') recents.summarise(data.summary); break;
 				case 'panel-settings': settingPending = false; applySettings(data.settings); break;
 				case 'id-copied':
