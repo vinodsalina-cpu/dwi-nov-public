@@ -3,6 +3,7 @@
   "displayName": "Dwi Nov",
   "description": "A lightweight workspace view for VS Code.",
   "version": "0.1.0",
+  "packageManager": "pnpm@12.23.0",
   "publisher": "dwi-nov",
   "license": "MIT",
   "engines": {
@@ -216,14 +217,15 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile && node scripts/bundle-onnx.cjs",
+    "preinstall": "node -e \"if (!(process.env.npm_config_user_agent || '').startsWith('pnpm/')) throw new Error('Use pnpm install --frozen-lockfile')\"",
+    "vscode:prepublish": "pnpm run compile && node scripts/bundle-onnx.cjs",
     "compile": "tsc -p ./",
     "watch": "tsc --watch -p ./",
-    "test": "npm run compile && vscode-test",
-    "test:review": "npm run compile && node --test test/edit-contract.cjs test/rewrite-contract.cjs test/context-sources.cjs test/step-three.cjs && node test/request-review.cjs",
-    "test:contract": "npm run compile && node --test test/edit-contract.cjs",
-    "test:project-context": "npm run compile && node --test test/project-context-core.cjs test/project-context-file-store.cjs test/review-checkpoint.cjs",
-    "test:modernbert": "npm run compile && node prototypes/modernbert/test-runner.cjs",
+    "test": "pnpm run compile && vscode-test",
+    "test:review": "pnpm run compile && node --test test/edit-contract.cjs test/rewrite-contract.cjs test/context-sources.cjs test/step-three.cjs && node test/request-review.cjs",
+    "test:contract": "pnpm run compile && node --test test/edit-contract.cjs",
+    "test:project-context": "pnpm run compile && node --test test/project-context-core.cjs test/project-context-file-store.cjs test/review-checkpoint.cjs",
+    "test:modernbert": "pnpm run compile && node prototypes/modernbert/test-runner.cjs",
     "package": "vsce package --allow-missing-repository --out dwi-nov.vsix"
   },
   "devDependencies": {
@@ -247,7 +249,7 @@
   },
   "dependencies": {
     "diff": "7.0.0",
-    "harper.js": "file:vendor/harper.js-3.3.0.tgz",
+    "harper.js": "3.3.0",
     "pino": "10.4.0"
   }
 }

@@ -4,9 +4,11 @@ A minimal VS Code extension that adds a Dwi Nov Activity Bar item and sidebar vi
 
 ## Install
 
+Use the pnpm version pinned in `package.json`. On Node installations with Corepack, run `corepack enable pnpm` once. Each checkout uses the machine’s shared pnpm store and keeps its own `node_modules` directory.
+
 ```sh
-npm install
-npm run package
+pnpm install --frozen-lockfile
+pnpm run package
 code --install-extension dwi-nov.vsix
 ```
 
@@ -18,9 +20,9 @@ See [Project Context architecture](docs/project-context-architecture.md) for own
 
 ## Develop
 
-Run `npm install`, then press `F5` in VS Code to launch an Extension Development Host with the TypeScript watcher running. The **Dwi Nov: Open** command opens the custom sidebar view.
+Run `pnpm install --frozen-lockfile`, then press `F5` in VS Code to launch an Extension Development Host with the TypeScript watcher running. The **Dwi Nov: Open** command opens the custom sidebar view.
 
-Run `npm run compile` for a one-time build, `npm run watch` for file watching, or `npm run package` to create the installable VSIX.
+Run `pnpm run compile` for a one-time build, `pnpm run watch` for file watching, or `pnpm run package` to create the installable VSIX.
 
 ## Test
 
@@ -32,7 +34,7 @@ For a Windows VSIX build, upload `modernbert-v13.zip` to the same project's gene
 
 ### Local Linux test suites
 
-Stage the target Git worktree with the shared runner helper as described in [AGENTS.md](AGENTS.md). Install the locked dependencies in the guest and run `npm run test:review` and `npm run test:project-context` there. For extension-host coverage, use the [sandboxed VS Code 1.109.0 command](docs/project-context-verification.md#reproduce-the-direct-sandboxed-extension-host-run) after packaging the staged worktree. For the prompt lifecycle regressions, run the same sandboxed extension host with a fresh profile, a disposable workspace containing two local folders, and `/home/coder/workspace/test/prompt-lifecycle.e2e.cjs` in the runner's files list.
+Stage the target Git worktree with the shared runner helper as described in [AGENTS.md](AGENTS.md). Install the locked dependencies in the guest and run `pnpm run test:review` and `pnpm run test:project-context` there. For extension-host coverage, use the [sandboxed VS Code 1.109.0 command](docs/project-context-verification.md#reproduce-the-direct-sandboxed-extension-host-run) after packaging the staged worktree. For the prompt lifecycle regressions, run the same sandboxed extension host with a fresh profile, a disposable workspace containing two local folders, and `/home/coder/workspace/test/prompt-lifecycle.e2e.cjs` in the runner's files list.
 
 ## Review a request
 
@@ -49,4 +51,4 @@ The detector uses the gibb 1.0.3 model and scorer with a word threshold of `0.01
 
 ### Review validation
 
-Run `npm run test:review` for the headless batch. It exercises whole-text review, the worker phase matrix, the actual sidebar script, the extension's worker API, concurrent edits, history, cancellations and retries. The batch uses real Harper and a controlled Qwen transport. The review records the findings, acceptance decisions, full transition table and validation scope. [Combined workflow review](REVIEW-WORKFLOW.md)
+Run `pnpm run test:review` for the headless batch. It exercises whole-text review, the worker phase matrix, the actual sidebar script, the extension's worker API, concurrent edits, history, cancellations and retries. The batch uses real Harper and a controlled Qwen transport. The review records the findings, acceptance decisions, full transition table and validation scope. [Combined workflow review](REVIEW-WORKFLOW.md)

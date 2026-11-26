@@ -86,11 +86,13 @@ try {
     $env:Path = (Join-Path $scratch "node-v$version-win-x64") + ';' + $env:Path
     & node -p "JSON.stringify({version:process.version, platform:process.platform, arch:process.arch})"
     if ($LASTEXITCODE -ne 0) { throw 'Native Node.js startup failed.' }
-    & npm.cmd ci --ignore-scripts --no-audit --no-fund
+    & corepack.cmd enable --install-directory (Join-Path $scratch "node-v$version-win-x64") pnpm
+    if ($LASTEXITCODE -ne 0) { throw 'Could not enable the pinned pnpm version.' }
+    & pnpm.cmd install --frozen-lockfile --ignore-scripts
     if ($LASTEXITCODE -ne 0) { throw 'Locked dependency installation failed.' }
     $failures = @()
     foreach ($suite in @('test:project-context', 'test:review')) {
-        & npm.cmd run $suite
+        & pnpm.cmd run $suite
         if ($LASTEXITCODE -ne 0) { $failures += $suite }
     }
 
@@ -107,7 +109,7 @@ try {
         $env:DWI_BUILD_CHECKPOINT = $scratch
         $env:DWI_ONNX_GRAPHS = Join-Path $scratch 'graphs'
         $vsix = Join-Path $report 'dwi-nov-win32-x64.vsix'
-        & npx.cmd --no-install vsce package --target win32-x64 --allow-missing-repository --no-rewrite-relative-links --out $vsix
+        & pnpm.cmd exec vsce package --target win32-x64 --allow-missing-repository --no-rewrite-relative-links --out $vsix
         if ($LASTEXITCODE -ne 0) { throw 'Windows VSIX packaging failed.' }
         $hash = (Get-FileHash $vsix).Hash.ToLowerInvariant()
         "$hash  dwi-nov-win32-x64.vsix" | Set-Content (Join-Path $report 'vsix.sha256')

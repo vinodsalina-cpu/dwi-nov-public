@@ -87,7 +87,7 @@ bash scripts/headless-vscode.sh stage "$OWNER_TOKEN" \
 Install dependencies and run project commands only inside the staged Linux container with `bash scripts/headless-vscode.sh run "$OWNER_TOKEN" <command> [args...]`. For installed-extension UI validation, package only the staged tree and prepare the dedicated profile:
 
 ```sh
-bash scripts/headless-vscode.sh run "$OWNER_TOKEN" npx --no-install vsce package \
+bash scripts/headless-vscode.sh run "$OWNER_TOKEN" pnpm exec vsce package \
   --allow-missing-repository --no-rewrite-relative-links \
   --out /home/coder/workspace/dwi-nov.vsix
 bash scripts/headless-vscode.sh prepare-workspace "$OWNER_TOKEN"

@@ -2,19 +2,21 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
-			"type": "npm",
-			"script": "compile",
+			"type": "shell",
+			"command": "pnpm",
+			"args": ["run", "compile"],
 			"group": "build",
 			"problemMatcher": "$tsc",
-			"label": "npm: compile"
+			"label": "pnpm: compile"
 		},
 		{
-			"type": "npm",
-			"script": "watch",
+			"type": "shell",
+			"command": "pnpm",
+			"args": ["run", "watch"],
 			"isBackground": true,
 			"group": "build",
 			"problemMatcher": "$tsc-watch",
-			"label": "npm: watch"
+			"label": "pnpm: watch"
 		}
 	]
 }

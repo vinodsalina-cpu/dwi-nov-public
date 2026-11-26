@@ -74,11 +74,11 @@ All commands below run **inside the owned `codex-vscode-linux` container**. Acqu
 
 ```sh
 # After status, acquire, start, stage; OWNER is the returned owner token.
-bash scripts/headless-vscode.sh run "$OWNER" npm ci --no-audit --no-fund
+bash scripts/headless-vscode.sh run "$OWNER" pnpm install --frozen-lockfile
 bash scripts/headless-vscode.sh run "$OWNER" /home/coder/.local/bin/uv pip install \
   --python /home/coder/.dwi-modernbert-venv/bin/python -r prototypes/modernbert/requirements.txt
-bash scripts/headless-vscode.sh run "$OWNER" npm run test:modernbert
-bash scripts/headless-vscode.sh run "$OWNER" npm run test:review
+bash scripts/headless-vscode.sh run "$OWNER" pnpm run test:modernbert
+bash scripts/headless-vscode.sh run "$OWNER" pnpm run test:review
 ```
 
 If Python is absent, [uv managed Python](https://docs.astral.sh/uv/guides/install-python/) can create the container-local Python 3.11 venv without system Python. Do not install or test on the host as a fallback. For other CPU platforms, select the appropriate CPU PyTorch wheel; this container uses the Linux aarch64 wheel.
@@ -113,7 +113,7 @@ Run from the repository root in the claimed Linux test container. Use a fresh sc
 ```sh
 # Set PYTHON to the test interpreter and BASE and CHECKPOINT to the fixed local v13 inputs.
 work=$(mktemp -d)
-npm run compile
+pnpm run compile
 node prototypes/modernbert/export-examples.cjs "$work/examples.jsonl"
 "$PYTHON" prototypes/modernbert/onnx_parity.py export --base "$BASE" --checkpoint "$CHECKPOINT" \
   --examples "$work/examples.jsonl" --graphs "$work/graphs"
@@ -130,12 +130,12 @@ The Linux ARM64 run matched complete rewrite and mapping responses for **54/54 v
 
 The standalone worker in `src/core/modernbert` uses the native Hugging Face tokenizer and applies the same source-boundary, span, clarification, and exact-edit rules. It matched all 420 PyTorch fixtures and three probes at the 511, 512, and 513-token boundary on Linux ARM64. The 513-token probe returned explicit unsupported results for both operations.
 
-Build the target VSIX from the verified partitioned graph directory with `DWI_ONNX_GRAPHS` and the v13 checkpoint with `DWI_BUILD_CHECKPOINT`. Keep the export tools in the isolated Python environment. Install the pinned Node dependencies inside the build environment with `npm ci --ignore-scripts` for the CPU-only package. The bundler verifies the graph, external weight and tokenizer hashes and stages only the target's native libraries. Use a native build environment for each target.
+Build the target VSIX from the verified partitioned graph directory with `DWI_ONNX_GRAPHS` and the v13 checkpoint with `DWI_BUILD_CHECKPOINT`. Keep the export tools in the isolated Python environment. Install the pinned Node dependencies inside the build environment with `pnpm install --frozen-lockfile --ignore-scripts` for the CPU-only package. The bundler verifies the graph, external weight and tokenizer hashes and stages only the target's native libraries. Use a native build environment for each target.
 
 ```sh
 "$PYTHON" prototypes/modernbert/partition_onnx.py "$work/graphs" "$work/vsix-graphs"
 export DWI_ONNX_GRAPHS="$work/vsix-graphs" DWI_BUILD_CHECKPOINT="$CHECKPOINT"
-npm run vscode:prepublish
+pnpm run vscode:prepublish
 node prototypes/modernbert/compare-onnx-worker.cjs out/modernbert "$work/examples.jsonl" "$work/torch.jsonl"
 ```
 

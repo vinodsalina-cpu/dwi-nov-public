@@ -102,7 +102,7 @@ For example, `source-copy` changes `Please check src/parser.ts carefully.` to `I
 
 ## Validation
 
-The focused script is `npm run test:contract`. The existing `npm run test:review` now includes it before the review workflow, sidebar and adapter regressions. Run both compilation and tests through the owned `codex-vscode-linux` helper; do not run them on the macOS host. No native Latitude or model-quality claim follows from these contract tests.
+The focused script is `pnpm run test:contract`. The existing `pnpm run test:review` now includes it before the review workflow, sidebar and adapter regressions. Run both compilation and tests through the owned `codex-vscode-linux` helper; do not run them on the macOS host. No native Latitude or model-quality claim follows from these contract tests.
 
 Validation completed on 22 November 2026 in `codex-vscode-linux`: TypeScript compilation, all 18 contract tests, and the existing review regressions passed. The latter include real Harper/Markov checks, all 120 mutating phase/command pairs, retries, cancellation, stale results, sidebar behavior, approval rebasing and adapter transport checks. Cgroup OOM counters remained zero. The memory watcher was running; its displayed monitoring-unavailable log entry was historical, dated 21 November, rather than a new test-run alert.
 

@@ -1,0 +1,14 @@
+packages:
+  - '.'
+
+# VSCE discovers production dependencies through a conventional node_modules tree.
+nodeLinker: hoisted
+
+allowBuilds:
+  esbuild: true
+  '@vscode/vsce-sign': false
+  onnxruntime-node: false
+
+# Keep the patched spelling scores while exposing the installed version to VSCE.
+overrides:
+  harper.js: file:vendor/harper.js-3.3.0.tgz

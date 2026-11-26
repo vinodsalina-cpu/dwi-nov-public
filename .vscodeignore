@@ -1,4 +1,6 @@
 .vscode/**
+.codex/**
+**/.DS_Store
 .git/**
 .gitignore
 .vscodeignore
@@ -12,6 +14,8 @@ out/test/**
 .vscode-test/**
 .vscode-test.mjs
 tsconfig.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
 *.vsix
 vendor/harper.js-3.3.0.tgz
 prototypes/**
