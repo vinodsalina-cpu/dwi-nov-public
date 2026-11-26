@@ -48,6 +48,30 @@ describe('FileRecordStore', () => {
 		await assert.rejects(store.write(key, null, input('replacement', {})), RecordCorruptionError);
 	}));
 
+	it('checks legacy copy provenance across edits and manual completion', async () => fixture(async root => {
+		const {ProjectContextService} = require('../out/project-context/service');
+		const store = new FileRecordStore(root);
+		const service = new ProjectContextService(store, {});
+		const old = {schemaVersion: 1, checkpoint: {text: 'first'}};
+		const final = {...old, agentReadyCopy: 'Exact final wording'};
+		const edited = {...final, checkpoint: {text: 'revised'}};
+		async function write(revision, value, completed, updatedAt) {
+			const next = input('Legacy', value);
+			Object.assign(next.summary, {completed, updatedAt});
+			assert.equal((await store.write(key, revision, next)).kind, 'saved');
+		}
+		const first = '2026-01-02T00:00:00.000Z', later = '2026-01-03T00:00:00.000Z';
+		const read = () => service.readAgentReadyCopy(key.projectId, key.promptId);
+		await write(null, old, false, first);
+		await write(1, final, true, first);
+		assert.equal(await read(), final.agentReadyCopy);
+		await write(2, edited, false, later);
+		await write(3, edited, true, later);
+		assert.equal(await read(), undefined, 'manual completion cannot revive the earlier wording');
+		await service.savePrompt(key.projectId, key.promptId, edited.checkpoint, undefined, 4, 'Reviewed revision');
+		assert.equal(await read(), 'Reviewed revision');
+	}));
+
 	it('lists summaries without opening payloads and isolates bad items', async () => fixture(async root => {
 		const store = new FileRecordStore(root);
 		await store.write(key, null, input('visible', { large: true }));

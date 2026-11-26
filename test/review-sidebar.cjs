@@ -184,8 +184,18 @@ module.exports = async function verifySidebar() {
 		assert.equal(panel.el('focus-home').getAttribute('aria-current'), 'page');
 		assert.equal(panel.el('home-last').hidden, true);
 		assert.equal(panel.el('home-recents').hidden, true);
+		const saveWarning = 'The current draft could not be saved. Showing the last saved prompts.';
+		panel.incoming.push({type: 'home-state', state: {hasRecentPrompts: false, canStartProjectPrompt: true, saveWarning,
+			lastPrompt: {projectId: 'project', promptId: 'done', title: 'Completed', project: 'Project'}}});
+		panel.flush();
+		assert.equal(panel.el('home-status').textContent, saveWarning);
+		assert.equal(panel.el('home-last').hidden, false);
+		assert.equal(panel.el('home-recents').hidden, true);
 		click('focus-recents');
 		await ensure(() => panel.el('recents-status').textContent === 'No drafts to continue.', 'empty Recents');
+		panel.incoming.push({type: 'recents-state', rows: [], saveWarning});
+		panel.flush();
+		assert.equal(panel.el('recents-status').textContent, saveWarning);
 		assert.equal(panel.el('focus-recents').getAttribute('aria-current'), 'page');
 		const rows = Array.from({length: 14}, (_, i) => ({
 			projectId: 'project', promptId: 'draft-' + i, title: 'Draft ' + (i + 1),
