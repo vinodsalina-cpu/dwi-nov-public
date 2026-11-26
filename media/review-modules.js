@@ -186,7 +186,7 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 			switch (data?.type) {
 				case 'panel-page': navigate(data); break;
 				case 'home-state': if (page === 'home') showHome(data.state); break;
-				case 'recents-state': if (page === 'recents') recents.update(data.rows, data.saveWarning); break;
+				case 'recents-state': if (page === 'recents') recents.update(data.rows, data.saveWarning, data.background); break;
 				case 'recents-summary': if (page === 'recents') recents.summarise(data.summary); break;
 				case 'panel-settings': settingPending = false; applySettings(data.settings); break;
 				case 'id-copied':

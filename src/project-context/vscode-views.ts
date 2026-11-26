@@ -28,6 +28,10 @@ const RECENT_LIMIT = 20;
 /** Host adapter: the file store and service remain the sole owners of durable records. */
 export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscode.Disposable {
 	private readonly changed = new vscode.EventEmitter<Node | undefined>();
+	private readonly listingsChanged = new vscode.EventEmitter<void>();
+	readonly onDidChangeListings = this.listingsChanged.event;
+	private listingsTimer?: NodeJS.Timeout;
+	private disposed = false;
 	readonly onDidChangeTreeData = this.changed.event;
 	private roots: readonly WorkspaceRoot[] = [];
 	private entries: ProjectEntry[] = [];
@@ -39,16 +43,45 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 
 	constructor(private readonly context: vscode.ExtensionContext,
 		private readonly beforeSelectProject?: (projectId: string) => Promise<boolean>) {
-		this.store = new FileRecordStore(vscode.Uri.joinPath(context.globalStorageUri, 'project-context').fsPath);
+		const storage = vscode.Uri.joinPath(context.globalStorageUri, 'project-context');
+		this.store = new FileRecordStore(storage.fsPath, this.invalidateListings);
+		void this.watchListings(storage).catch(error => {
+			if (!this.disposed) void vscode.window.showWarningMessage('Could not watch for prompt changes in other windows: ' + String(error));
+		});
 		this.gitApi = this.getGitApi();
 		this.subscriptions.push(
-			vscode.workspace.onDidChangeWorkspaceFolders(() => { void this.refresh(); }),
-			vscode.workspace.onDidGrantWorkspaceTrust(() => { void this.refresh(); }),
+			vscode.workspace.onDidChangeWorkspaceFolders(this.invalidateListings),
+			vscode.workspace.onDidGrantWorkspaceTrust(this.invalidateListings),
 			vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('dwiNov.projectContext')) void this.refresh(); }),
 			vscode.window.onDidChangeActiveTextEditor(() => { this.changed.fire(undefined); }),
 		);
 		this.watchGit();
 		void this.refresh();
+	}
+
+	private readonly invalidateListings = () => {
+		if (this.disposed) return;
+		clearTimeout(this.listingsTimer);
+		this.listingsTimer = setTimeout(async () => {
+			// Let reads that started before the commit finish before requesting fresh state.
+			await this.refreshing?.catch(() => undefined);
+			if (!this.disposed) {
+				this.changed.fire(undefined);
+				this.listingsChanged.fire();
+			}
+		}, 100);
+	};
+
+	private async watchListings(storage: vscode.Uri) {
+		const projects = vscode.Uri.joinPath(storage, 'projects');
+		await vscode.workspace.fs.createDirectory(projects);
+		if (this.disposed) return;
+		const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(projects, '**'));
+		const onRecord = (uri: vscode.Uri) => {
+			if (!uri.path.includes('/.stage-')) this.invalidateListings();
+		};
+		this.subscriptions.push(watcher, watcher.onDidCreate(onRecord), watcher.onDidChange(onRecord), watcher.onDidDelete(onRecord));
+		this.invalidateListings();
 	}
 
 	private getGitApi() {
@@ -680,5 +713,11 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		} catch { return undefined; }
 	}
 
-	dispose(): void { this.changed.dispose(); for (const subscription of this.subscriptions) subscription.dispose(); }
+	dispose(): void {
+		this.disposed = true;
+		clearTimeout(this.listingsTimer);
+		this.listingsChanged.dispose();
+		this.changed.dispose();
+		for (const subscription of this.subscriptions) subscription.dispose();
+	}
 }

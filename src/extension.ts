@@ -153,6 +153,7 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		async update(key, value) { await configuration().update(key, value, vscode.ConfigurationTarget.Global); },
 		openSettings: async () => { await vscode.commands.executeCommand('setContext', 'dwiNov.settingsTree', true); await vscode.commands.executeCommand('dwiNov.settings.focus'); },
 		openProjectContext,
+		onDidChangeListings: projectViews?.onDidChangeListings,
 		async homeState() {
 			const saveWarning = await flushForListing();
 			const state = await projectViews?.homeState() ?? {canStartProjectPrompt: false, hasRecentPrompts: false};

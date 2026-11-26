@@ -52,7 +52,7 @@ async function syncDirectory(path: string): Promise<void> {
 
 /** Immutable, directory-based record history. The root must be a private profile directory. */
 export class FileRecordStore implements RecordStore {
-	constructor(private readonly root: string) { if (!root) throw new TypeError('A profile directory is required'); }
+	constructor(private readonly root: string, private readonly onCommit?: () => void) { if (!root) throw new TypeError('A profile directory is required'); }
 
 	private recordDir(key: RecordKey): string {
 		const base = join(this.root, 'projects', safePart(key.projectId));
@@ -177,6 +177,7 @@ export class FileRecordStore implements RecordStore {
 				// The revision directory is the commit point. A later directory fsync
 				// failure cannot undo that commit and must not report it as failed.
 				await syncDirectory(dir).catch(() => undefined);
+				this.onCommit?.();
 				return { kind: 'saved', record: { ...asHeader(disk), value: next.value } };
 			} catch (error) {
 				await rm(staging, { recursive: true, force: true }).catch(() => undefined);
