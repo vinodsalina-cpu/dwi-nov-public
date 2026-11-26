@@ -215,8 +215,13 @@ export class ReviewWorkflow {
 	private restoredClarification = false;
 	private get stepThree() { return this.clarifications.get(this.activeBranch); }
 	private get visibleClarification() {
-		return this.services.stepThree && (this.stage.phase === 'proposal' || this.stage.phase === 'confirmed' || this.restoredClarification)
-			? this.stepThree : undefined;
+		const state = this.stepThree;
+		if (!this.services.stepThree || !state) return;
+		if (this.stage.phase === 'proposal' || this.stage.phase === 'confirmed') {
+			const review = this.stage.rewrite.review;
+			return state.history.wording === review.wording && review.status !== 'checking' ? state : undefined;
+		}
+		return this.restoredClarification ? state : undefined;
 	}
 	private readonly thingsToNotify: Array<{ kind: 'multiple-words' | 'casing-mismatch'; branch: number;
 		revision: number; start: number; end: number }> = [];
@@ -518,8 +523,8 @@ export class ReviewWorkflow {
 	}
 
 	private beginClarification(wording: string, seed?: readonly {prompt: string; quotes: string[]}[]) {
-		if (!this.services.stepThree || this.stepThree?.history.terminal) return false;
 		let state = this.stepThree;
+		if (!this.services.stepThree || (state?.history.terminal && state.history.wording === wording)) return false;
 		if (state?.history.wording === wording && state.status !== 'resume' && state.status !== 'failed') return false;
 		const resuming = state?.history.wording === wording;
 		if (!state || !resuming) {
