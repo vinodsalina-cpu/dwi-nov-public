@@ -190,6 +190,10 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 						case 'home-action':
 							if (this.route.page === 'home' && !homeActionPending &&
 								(message.action === 'last' || message.action === 'new' || message.action === 'scratch' || message.action === 'recents')) {
+								if (message.action === 'last' && (!homePrompt || message.projectId !== homePrompt.projectId || message.promptId !== homePrompt.promptId)) {
+									await showListing('home');
+									return;
+								}
 								homeActionPending = true;
 								try { await panels.homeAction(message.action, homePrompt); }
 								finally { homeActionPending = false; }

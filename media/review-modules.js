@@ -4,6 +4,7 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 	const query = $('log-query'), explorer = $('log-explorer'), runs = $('log-runs');
 	const info = $('info-panel'), copy = $('copy-id');
 	const homeStatus = $('home-status'), newPrompt = $('home-new-prompt');
+	let displayedLastPrompt;
 	let page = 'draft', settings = {enabled: false, source: 'none', fontSize: 0};
 	let id, token = 0, oldest, copyTimer, settingPending = false, initialized = false;
 	const send = (type, fields = {}) => vscode.postMessage({type, ...fields});
@@ -50,6 +51,7 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 		$('open-logs').hidden = !settings.enabled || !$('settings-page').hidden;
 	}
 	function showHome({canStartProjectPrompt, hasRecentPrompts, lastPrompt, saveWarning}) {
+		displayedLastPrompt = lastPrompt;
 		homeStatus.textContent = saveWarning ?? '';
 		$('home-last').hidden = !lastPrompt;
 		$('home-recents').hidden = !hasRecentPrompts;
@@ -115,7 +117,8 @@ function createReviewModules(vscode, getInfo, focusDraft, closeTools) {
 	for (const [button, action] of [['home-open-last', 'last'], ['home-new-prompt', 'new'], ['home-scratch', 'scratch'], ['home-recents', 'recents']]) {
 		$(button).addEventListener('click', () => {
 			homeStatus.textContent = '';
-			send('home-action', {action});
+			send('home-action', {action, ...(action === 'last' && displayedLastPrompt &&
+				{projectId: displayedLastPrompt.projectId, promptId: displayedLastPrompt.promptId})});
 		});
 	}
 	$('focus-draft').addEventListener('click', () => page === 'draft' ? focusDraft() : send('panel-page',{page:'draft'}));

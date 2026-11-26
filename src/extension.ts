@@ -59,7 +59,7 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 	let queuedSave: string | undefined;
 	let pendingSave: Promise<void> | undefined;
 	const safe = async <T,>(label: string, operation: () => Promise<T>): Promise<T | undefined> => {
-		try { return await operation(); } catch (error) { await vscode.window.showErrorMessage(`${label}: ${String(error)}`); return undefined; }
+		try { return await operation(); } catch (error) { void vscode.window.showErrorMessage(`${label}: ${String(error)}`); return undefined; }
 	};
 	const changed = () => { if (!hydrating && promptBinding) { clearTimeout(saveTimer); saveTimer = setTimeout(() => { void safe('Could not save prompt', saveNow); }, 500); } };
 	const saveNow = async () => {
@@ -80,7 +80,7 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 	};
 	const flushPrompt = async () => { clearTimeout(saveTimer); saveTimer = undefined; await saveTail; if (promptBinding) await saveNow(); };
 	const flushForListing = async (): Promise<string | undefined> => {
-		try { await flushPrompt(); }
+		try { await flushPrompt(); return undefined; }
 		catch (error) {
 			return 'The current draft could not be saved. Showing the last saved prompts. ' +
 				(error instanceof Error ? error.message : String(error));
