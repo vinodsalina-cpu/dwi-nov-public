@@ -121,6 +121,20 @@ suite('Dwi Nov extension', () => {
 			assert.equal(ready.status, 'ready');
 			assert.equal(ready.mapping?.wording, 'Keep the shared link active for 14 days.');
 			assert.deepEqual(ready.decisions, [{question:'How many days?', answer:'14 days'}]);
+			for (const shorthand of ['dont', 'DONT']) {
+				const wording = `Please ${shorthand} update the affected file.`;
+				const question = await start(wording);
+				assert.equal(question.status, 'questions');
+				assert.ok(question.mapping, 'wording advice leaves the partial mapping editable');
+				assert.ok(question.question);
+				assert.equal(question.wording, wording);
+				assert.equal(send({type:'review-step-three-wording', proposalId:api.getSnapshot().rewrite!.id,
+					wording:"Please don't update the affected file."}).status, 'accepted');
+				const corrected = await settled();
+				assert.equal(corrected.status, 'questions');
+				assert.ok(corrected.question);
+				assert.equal(corrected.wording, "Please don't update the affected file.");
+			}
 			await vscode.commands.executeCommand('dwiNov.scratch');
 			let recovery = await start('Could you please fix that thing from before?');
 			for (let i = 0; i < 3; i++) {

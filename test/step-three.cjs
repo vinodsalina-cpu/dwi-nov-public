@@ -261,6 +261,7 @@ test('editing Unresolved creates a question and an answer reassesses it', async 
 	await until(() => s.state()?.status === 'ready', 'edited question answered');
 	assert.deepEqual(s.state().decisions, [{question:'Which registry should receive the export?', answer:'Use the internal registry.'}]);
 	assert.deepEqual(s.state().mapping.frame.reviewFields.requirements, ['Preserve CSV quoting.']);
+	assert.deepEqual(s.state().mapping.frame.reviewFields.unresolved, []);
 });
 
 test('recovery keeps questions editable and revised wording can leave a blocked state', async t => {

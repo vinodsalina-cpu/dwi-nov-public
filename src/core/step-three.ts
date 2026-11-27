@@ -202,7 +202,7 @@ export async function assessStepThree(history: ClarificationHistory, services: S
 		...(!answered.length ? seed.map(question => text(question.prompt, question.quotes, question.quotes.length ? wording.indexOf(question.quotes[0]) : -1)) : []),
 	];
 	const unique = [...new Map(needs.map(question => [question.id, question])).values()];
-	const actionable = !!frame.reviewFields?.objective?.length || !!frame.actions.length && (!generic || resolvedGenericTarget);
+	const actionable = !!frame.reviewFields?.objective?.length || (!!frame.actions.length && (!generic || resolvedGenericTarget));
 	const recovery = !actionable && context.relevance !== 'match' && (generic || !frame.actions.length);
 	if (!actionable && (!unique.some(question => question.blocking) || recovery && !unique.some(question => question.blocking && !seen.has(question.id)))) {
 		const attempts = answered.filter(step => step.question.recovery).length;
@@ -210,6 +210,10 @@ export async function assessStepThree(history: ClarificationHistory, services: S
 		unique.push({ ...text(prompts[Math.min(attempts, recoveryLimit - 1)], [], attempts), ...(recovery && { recovery: true }) });
 	}
 	const answeredIds = new Set(answered.filter(step => step.response?.kind === 'answered').map(step => step.question.id));
+	if (frame.reviewFields?.unresolved) {
+		mapping.frame = {...frame, reviewFields: {...frame.reviewFields, unresolved: frame.reviewFields.unresolved.filter(prompt =>
+			!inferred.some(question => question.prompt === prompt && answeredIds.has(question.id)))}};
+	}
 	const blockers = unique.filter(question => question.blocking && !answeredIds.has(question.id));
 	const viable = actionable && !blockers.length;
 	const pool = bundleQuestions(unique.filter(question => !seen.has(question.id)).sort((a, b) => Number(b.blocking) - Number(a.blocking)), slots);
