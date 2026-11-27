@@ -11,10 +11,10 @@ import { mapPrompt, readPromptMapping, taskLabel, taskLabels, type PromptMapping
 import { RequestReview, type DraftSnapshot, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
 import { applyEditResult, createEditRequest, createSourceSnapshot, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceSnapshot } from './edit-contract';
 import { createRewriteRequest } from './rewrite-request';
-import type { ContextSource } from './context-sources';
+import { attachedContextReferences, type ContextSource } from './context-sources';
 import { answerInput, validateAnswer, type FileAnswer } from './question-input';
 import { activeDecisions, assessStepThree, assessmentWording, commitAnswer, newHistory, restoreClarification, saveStepThreeMapping,
-	type ClarificationHistory, type Reference, type Response, type StepThreeServices, type StepThreeState } from './step-three';
+	type ApprovedEvidence, type ClarificationHistory, type Reference, type Response, type StepThreeServices, type StepThreeState } from './step-three';
 
 const noContext: readonly ContextSource[] = Object.freeze([]);
 
@@ -251,8 +251,9 @@ export class ReviewWorkflow {
 	get branchId() { return this.activeBranch; }
 	private readonly sourcesByBranch = new Map<number, readonly ContextSource[]>();
 	get contextSources() { return this.sourcesByBranch.get(this.branchId) ?? noContext; }
-	setContextSources(branch: number, previous: readonly ContextSource[], sources: readonly ContextSource[]): boolean {
-		if (this.branchId !== branch || this.contextSources !== previous) return false;
+	setContextSources(step: string, previous: readonly ContextSource[], sources: readonly ContextSource[]): boolean {
+		if (this.stepIds[0] !== step || this.contextSources !== previous) return false;
+		const branch = this.activeBranch;
 		if (sources.length) this.sourcesByBranch.set(branch, sources);
 		else this.sourcesByBranch.delete(branch);
 		if (this.visibleClarification && this.visibleClarification.status !== 'blocked') this.assessClarification(this.visibleClarification, true);
@@ -556,6 +557,7 @@ export class ReviewWorkflow {
 		const job = {branch: this.activeBranch, controller: new AbortController()};
 		const {signal} = job.controller;
 		const history = structuredClone(state.history);
+		const sources = this.contextSources;
 		const position = history.position;
 		this.assessment = job;
 		state.status = 'checking'; state.mapping = undefined; state.message = undefined;
@@ -563,7 +565,10 @@ export class ReviewWorkflow {
 		this.assessmentTail = this.assessmentTail.then(async () => {
 			try {
 				signal.throwIfAborted();
-				const assessment = await assessStepThree(history, services, stepId(), signal, seed);
+				const assessment = await assessStepThree(history, {
+					...services,
+					context: (wording, signal) => this.clarificationEvidence(wording, sources, signal),
+				}, stepId(), signal, seed);
 				if (this.assessment !== job || this.stepThree !== state) return;
 				if (preservePosition && position < history.path.length) history.position = position;
 				Object.assign(state, {mapping: undefined, message: undefined, ...assessment, history});
@@ -578,6 +583,19 @@ export class ReviewWorkflow {
 	}
 
 	private questionKey(id: string) { return `${this.activeBranch}:${id}`; }
+
+	private async clarificationEvidence(wording: string, sources: readonly ContextSource[], signal: AbortSignal): Promise<ApprovedEvidence> {
+		const attached = attachedContextReferences(wording, sources);
+		const project = await this.services.stepThree?.context?.(wording, signal);
+		signal.throwIfAborted();
+		if (!attached.length) return project ?? {relevance: 'unknown', references: []};
+		const references = [...attached];
+		for (const item of project?.references ?? []) {
+			if (references.length === 3) break;
+			if (!references.some(reference => reference.label === item.label && reference.excerpt === item.excerpt)) references.push(item);
+		}
+		return {relevance: 'match', references};
+	}
 
 	clarificationResource(version: unknown, id: unknown, field?: unknown) {
 		const state = this.visibleClarification;
@@ -599,12 +617,12 @@ export class ReviewWorkflow {
 	async clarificationReference(version: unknown, id: unknown): Promise<Reference | undefined> {
 		const reference = this.clarificationResource(version, id)?.reference;
 		const state = this.visibleClarification;
-		if (!reference || !state || !this.services.stepThree?.context) return reference;
+		if (!reference || !state) return;
 		const controller = new AbortController();
-		const evidence = await this.services.stepThree.context(assessmentWording(state.history).wording, controller.signal);
+		const evidence = await this.clarificationEvidence(assessmentWording(state.history).wording, this.contextSources, controller.signal);
 		if (this.visibleClarification !== state || !this.clarificationResource(version, id)?.reference) return;
 		if (!evidence.references.some(item => item.label === reference.label && item.excerpt === reference.excerpt)) {
-			throw new Error('This reference changed. Check the approved source again.');
+			throw new Error('This reference changed. Check Context Sources again.');
 		}
 		return reference;
 	}

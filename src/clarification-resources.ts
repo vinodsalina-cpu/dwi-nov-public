@@ -33,11 +33,17 @@ export class ClarificationResources {
 		const reference = await this.workflow.clarificationReference(version, question);
 		if (!reference || typeof question !== 'string' || this.workflow.branchId !== branch) return;
 		const key = `${branch}:${question}`;
+		const content = `${reference.label}\n\n${reference.excerpt}`;
+		const previous = this.tabs.get(key);
+		if (previous && this.documents.get(previous.toString()) !== content) {
+			await this.close(branch, question);
+			if (!this.workflow.clarificationResource(version, question)?.reference) return;
+		}
 		const uri = this.tabs.get(key) ?? vscode.Uri.from({scheme: 'dwi-clarification', path: `/${basename(reference.label)}`, query: stepId()});
 		this.tabs.set(key, uri);
-		this.documents.set(uri.toString(), `${reference.label}\n\n${reference.excerpt}`);
+		this.documents.set(uri.toString(), content);
 		await vscode.window.showTextDocument(uri, {preview: false});
-		if (!this.workflow.clarificationResource(version, question)?.reference) await this.close(branch, question);
+		if (this.tabs.get(key) === uri && !this.workflow.clarificationResource(version, question)?.reference) await this.close(branch, question);
 	}
 
 	async close(branch: number, question: string) {

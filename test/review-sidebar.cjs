@@ -893,4 +893,29 @@ module.exports = async function verifySidebar() {
 		clarificationPanel.dispose();
 		await ready.dispose();
 	}
+	const scratch = activateExtension(true);
+	const scratchPanel = sidebar(scratch.provider);
+	try {
+		const waitFor = (done, name) => until([scratchPanel], done, name);
+		await waitFor(() => scratchPanel.snapshot, 'Scratch review sync');
+		scratchPanel.type('Update the affected file for the billing export.');
+		await waitFor(() => scratchPanel.snapshot.canNext, 'Scratch wording ready');
+		scratchPanel.fire('review', 'click');
+		await waitFor(() => scratchPanel.snapshot.clarification?.status === 'questions', 'Scratch file question');
+		const question = scratchPanel.snapshot.clarification.question.id;
+		const reference = scratchPanel.el('clarification-reference');
+		assert.equal(reference.hidden, true);
+		scratch.search.selection = 'Working Memory';
+		scratch.search.input = 'The billing export is implemented in export.ts.';
+		await scratch.commands.get('dwiNov.contextSources')();
+		await waitFor(() => !reference.hidden && !reference.disabled, 'attachment reference available');
+		assert.equal(reference.textContent, 'Developer note');
+		assert.equal(scratchPanel.snapshot.clarification.question.id, question);
+		scratch.search.selection = ['Developer note', 'Remove source'];
+		await scratch.commands.get('dwiNov.contextSources')();
+		await waitFor(() => scratchPanel.snapshot.clarification?.status === 'questions' && reference.hidden, 'removed attachment reference cleared');
+	} finally {
+		scratchPanel.dispose();
+		await scratch.dispose();
+	}
 };

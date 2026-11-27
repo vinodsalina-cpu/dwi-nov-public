@@ -415,9 +415,9 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		vscode.commands.registerCommand('dwi.projectContext.attachApprovedSources', () => safe('Could not attach project context', async () => {
 			const binding = promptBinding;
 			if (!binding) return;
-			const branch = workflow.branchId, prior = workflow.contextSources;
+			const step = workflow.stepIds[0], prior = workflow.contextSources;
 			const sources = await projectViews.attachApprovedSources(binding.projectId);
-			if (sources.length && promptBinding === binding) workflow.setContextSources(branch, prior, [...sources]);
+			if (sources.length && promptBinding === binding) workflow.setContextSources(step, prior, [...sources]);
 		}))
 	);
 	context.subscriptions.push(...subscriptions);

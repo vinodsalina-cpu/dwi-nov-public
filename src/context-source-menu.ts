@@ -94,10 +94,11 @@ async function editContextSources(current: readonly ContextSource[]): Promise<re
 }
 
 export async function openContextSources(workflow: ReviewWorkflow) {
-	const { branchId, contextSources } = workflow;
+	const step = workflow.stepIds[0];
+	const { contextSources } = workflow;
 	try {
 		const updated = await editContextSources(contextSources);
-		if (updated && !workflow.setContextSources(branchId, contextSources, updated)) {
+		if (updated && !workflow.setContextSources(step, contextSources, updated)) {
 			void vscode.window.showWarningMessage('The draft or its context changed. Open Context Sources again.');
 		}
 	} catch (error) {

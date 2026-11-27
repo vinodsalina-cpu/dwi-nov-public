@@ -24,16 +24,16 @@ test('scopes context to its draft branch and invalidates stale selections and co
 	};
 	assert.equal(send('edit', { text: 'Export invoices.' }), 'accepted');
 	const { branchId, contextSources: original } = workflow;
+	const originalStep = workflow.stepIds[0];
 	const { version, revision } = workflow.snapshot;
-	assert.equal(workflow.setContextSources(branchId, original, [rule]), true);
+	assert.equal(workflow.setContextSources(originalStep, original, [rule]), true);
 	assert.equal(workflow.snapshot.version, version + 1);
 	assert.equal(workflow.snapshot.revision, revision);
-	assert.equal(workflow.setContextSources(branchId, original, [note]), false);
+	assert.equal(workflow.setContextSources(originalStep, original, [note]), false);
 	assert.equal(send('open-copy', { key: 'another-draft', base: 'Export invoices.', text: 'Add tests.' }), 'accepted');
 	assert.deepEqual(workflow.contextSources, []);
-	assert.equal(workflow.setContextSources(branchId, workflow.contextSources, [note]), false);
-	const otherBranch = workflow.branchId;
-	assert.equal(workflow.setContextSources(otherBranch, workflow.contextSources, [note]), true);
+	assert.equal(workflow.setContextSources(originalStep, workflow.contextSources, [note]), false);
+	assert.equal(workflow.setContextSources(workflow.stepIds[0], workflow.contextSources, [note]), true);
 	const checkpoint = workflow.exportCheckpoint();
 	const reopened = new ReviewWorkflow();
 	assert.equal(reopened.restoreCheckpoint(checkpoint), true);
@@ -47,7 +47,18 @@ test('scopes context to its draft branch and invalidates stale selections and co
 	assert.deepEqual(reopened.contextSources, [rule]);
 	assert.equal(send('open-branch', { id: branchId }), 'accepted');
 	assert.deepEqual(workflow.contextSources, [rule]);
-	assert.equal(workflow.setContextSources(branchId, workflow.contextSources, []), true);
+	assert.equal(workflow.setContextSources(originalStep, workflow.contextSources, []), true);
+	assert.deepEqual(workflow.contextSources, []);
+});
+
+test('a context picker cannot attach to a replacement draft that also has no sources', () => {
+	const workflow = new ReviewWorkflow();
+	const previous = workflow.contextSources;
+	const step = workflow.stepIds[0];
+	assert.equal(workflow.restoreCheckpoint(null), true);
+	assert.equal(workflow.branchId, 0);
+	assert.equal(workflow.contextSources, previous);
+	assert.equal(workflow.setContextSources(step, previous, [note]), false);
 	assert.deepEqual(workflow.contextSources, []);
 });
 
@@ -66,7 +77,7 @@ test('reopening any active branch preserves each branch’s text, tags and attac
 		if (index === 0) send(original, 'edit', {text});
 		else send(original, 'open-copy', {key: String(index), base: cases[0].text, text});
 		send(original, 'set-draft-tags', {stepId: original.stepIds[0], previous: original.snapshot.tags ?? {}, tags: tags ?? {}});
-		assert.equal(original.setContextSources(original.branchId, original.contextSources, sources), true);
+		assert.equal(original.setContextSources(original.stepIds[0], original.contextSources, sources), true);
 		return original.branchId;
 	});
 	function select(flow, index) {

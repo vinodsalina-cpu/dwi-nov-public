@@ -121,9 +121,6 @@ function createClarificationView({snapshot, send, post, loadDraft, storeDraft}) 
 			});
 			readAnswer = () => Object.fromEntries(fields.map(([id, read]) => [id, read()]));
 		} else readAnswer = renderField(spec, local, committed, question.prompt);
-		const reference = $('clarification-reference');
-		reference.hidden = !question.reference;
-		reference.textContent = question.reference?.label ?? '';
 	}
 
 	form.addEventListener('input', () => {
@@ -171,6 +168,10 @@ function createClarificationView({snapshot, send, post, loadDraft, storeDraft}) 
 		$('clarification-skip').disabled = !!busy;
 		$('clarification-next').disabled = !!busy;
 		$('clarification-fields').disabled = !!busy;
+		const reference = $('clarification-reference');
+		reference.hidden = !question?.reference;
+		reference.disabled = !!busy;
+		reference.textContent = question?.reference?.label ?? '';
 		$('clarification-next').textContent = state?.position === 6 ? 'Confirm' : 'Next';
 		$('clarification-status').textContent = checking ? 'Checking request…' : state?.status === 'failed' ? state.message ?? '' :
 			visible && state?.response?.skip ? 'Skipped' : '';

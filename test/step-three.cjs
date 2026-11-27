@@ -25,8 +25,7 @@ async function until(read, description) {
 	assert.fail(description);
 }
 
-function harness(t, map, checkpoint) {
-	const wording = 'Update the export settings for the current project.';
+function harness(t, map, checkpoint, wording = 'Update the export settings for the current project.') {
 	const flow = new ReviewWorkflow({harper: async source => ({...source, findings: []}),
 		rewrite() { throw new Error('reviewed wording should be used directly'); }, stepThree: {map}});
 	t.after(() => flow.cancel());
@@ -145,6 +144,27 @@ test('an explicit missing file gets a native selection even when the parser omit
 	assert.equal(response.ok, true);
 	commitAnswer(history, answer(response.value));
 	assert.equal((await check(history, map)).mapping.wording, 'Please update review.txt.');
+});
+
+test('Scratch clarification uses attached excerpts and drops removed references', async t => {
+	const wording = 'Update the affected file for the billing export.';
+	const scratch = harness(t, async (text, _, id) => parsed(text, id), undefined, wording);
+	const {flow} = scratch;
+	await until(() => scratch.state()?.status === 'questions', 'initial missing file question');
+	const {id} = scratch.state().question;
+	assert.equal(scratch.state().question.reference, undefined);
+	const unrelated = {id: 'unrelated', category: 'documents', label: 'Unrelated', content: 'Release notes for the CLI.'};
+	const attached = {id: 'billing', category: 'working-memory', label: 'Developer note', content: 'The billing export is implemented in export.ts.'};
+	assert.equal(flow.setContextSources(flow.stepIds[0], flow.contextSources, [unrelated, attached]), true);
+	await until(() => scratch.state()?.status === 'questions' && scratch.state().question.reference, 'matching reference');
+	assert.equal(scratch.state().question.id, id);
+	const version = flow.snapshot.version;
+	assert.deepEqual(await flow.clarificationReference(version, id), {label: attached.label, excerpt: attached.content});
+	assert.equal(flow.setContextSources(flow.stepIds[0], flow.contextSources, [unrelated]), true);
+	await until(() => scratch.state()?.status === 'questions', 'refreshed missing file question');
+	assert.equal(scratch.state().question.id, id);
+	assert.equal(scratch.state().question.reference, undefined);
+	assert.equal(await flow.clarificationReference(version, id), undefined);
 });
 
 test('go back five questions, preserve equivalent answers, and archive only a changed suffix after reopening', async t => {
