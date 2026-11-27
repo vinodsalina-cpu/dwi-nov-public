@@ -114,6 +114,13 @@ export async function mapWithModernBert(worker: ModernBertWorker, wording: strin
 	const applied = applyEditResult(request, await worker.parse(request, signal));
 	signal.throwIfAborted();
 	if (!applied.ok) throw new Error('ModernBERT returned an invalid source-bound mapping.');
+	if (applied.value.kind === 'unsupported' && applied.value.reason === 'coverage') {
+		return readPromptMapping({
+			root_intent: 'UNKNOWN', task_intents: [], actions: [], scope: [], constraints: [],
+			evidence: [wording], needs_context: true,
+			unresolved: ['What change should this request describe, including anything that must stay unchanged?'],
+		}, wording, id, 'parser');
+	}
 	const proposed = applied.value.obligations;
 	if (!proposed) throw new Error('message' in applied.value ? applied.value.message : 'ModernBERT returned no semantic frame.');
 	const {frame: obligations, clauseBacked} = checkSourceClauses(request.source, proposed);

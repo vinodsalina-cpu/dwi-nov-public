@@ -256,7 +256,7 @@ export class ReviewWorkflow {
 		const branch = this.activeBranch;
 		if (sources.length) this.sourcesByBranch.set(branch, sources);
 		else this.sourcesByBranch.delete(branch);
-		if (this.visibleClarification && this.visibleClarification.status !== 'blocked') this.assessClarification(this.visibleClarification, true);
+		if (this.visibleClarification) this.assessClarification(this.visibleClarification, true);
 		else this.commit(this.notice);
 		return true;
 	}
@@ -536,8 +536,8 @@ export class ReviewWorkflow {
 
 	private beginClarification(wording: string, seed?: readonly {prompt: string; quotes: string[]}[]) {
 		let state = this.stepThree;
-		if (!this.services.stepThree || (state?.history.terminal && state.history.wording === wording)) return false;
-		if (state?.history.wording === wording && state.status !== 'resume' && state.status !== 'failed') return false;
+		if (!this.services.stepThree) return false;
+		if (state?.history.wording === wording && !['resume', 'failed', 'blocked'].includes(state.status)) return false;
 		const resuming = state?.history.wording === wording;
 		if (!state || !resuming) {
 			const history = newHistory(wording);
@@ -601,7 +601,7 @@ export class ReviewWorkflow {
 		const state = this.visibleClarification;
 		const question = state?.history.path[state.history.position]?.question;
 		if (!question || version !== this.version || typeof id !== 'string' || id !== question.id ||
-			state?.status === 'checking' || state?.status === 'blocked') return;
+			state?.status === 'checking') return;
 		const control = question.control.kind === 'fields' ? question.control.fields.find(item => item.id === field)?.field : question.control;
 		return { reference: question.reference as Reference | undefined, file: control?.kind === 'file' ? control : undefined };
 	}
@@ -952,11 +952,13 @@ export class ReviewWorkflow {
 				if (!applied.ok) throw new QwenRewriteError(`The model edit result was rejected (${applied.error.code}). Try again.`);
 				let result = applied.value;
 				let questions: { prompt: string; quotes: string[] }[] | undefined;
-				if (result.kind === 'needs-context' && this.services.stepThree) {
+				if (this.services.stepThree && (result.kind === 'needs-context' ||
+					result.kind === 'unsupported' && result.reason === 'coverage')) {
 					const source = job.request.source;
 					const offsets = new Map(source.boundaries.map(point => [point.id, point.offset]));
-					questions = result.questions.map(question => ({prompt: question.question,
-						quotes: question.evidence.map(range => source.text.slice(offsets.get(range.start)!, offsets.get(range.end)!))}));
+					questions = result.kind === 'needs-context' ? result.questions.map(question => ({prompt: question.question,
+						quotes: question.evidence.map(range => source.text.slice(offsets.get(range.start)!, offsets.get(range.end)!))}))
+						: [{prompt: 'What change should this request describe, including anything that must stay unchanged?', quotes: []}];
 					const unchanged = applyEditResult(job.request, {schemaVersion: 1, jobId: job.request.jobId, source: sourceRef(source), kind: 'unchanged'});
 					if (unchanged.ok) result = unchanged.value;
 				}
@@ -1005,7 +1007,9 @@ export class ReviewWorkflow {
 				this.stage = { ...this.stage, rewrite: { ...this.stage.rewrite, review: { wording, status: 'ready', groups } } };
 				this.rewriteCheck = undefined;
 				const flagged = groups.map(group => JSON.stringify(wording.slice(group.start, group.end))).join(', ');
-				if (groups.length || !this.beginClarification(wording, seed)) this.commit(groups.length ? `Check the flagged wording: ${flagged}.` : undefined);
+				if ((!this.services.stepThree && groups.length) || !this.beginClarification(wording, seed)) {
+					this.commit(groups.length ? `Check the flagged wording: ${flagged}.` : undefined);
+				}
 			} catch {
 				if (this.rewriteCheck !== check || this.stage.phase !== 'proposal') return;
 				this.stage = { ...this.stage, rewrite: { ...this.stage.rewrite, review: { wording, status: 'failed', groups: combinePreview(flags, []) } } };
@@ -1053,23 +1057,23 @@ export class ReviewWorkflow {
 		const step = clarification?.history.path[clarification.history.position];
 		switch (message.type) {
 			case 'resume-clarification':
-				if (clarification?.status === 'resume' || clarification?.status === 'failed') return this.assessClarification(clarification, true);
-				if (!clarification && stage.phase === 'proposal' && stage.rewrite.review.status === 'ready' && !stage.rewrite.review.groups.length) {
+				if (clarification && ['resume', 'failed', 'blocked'].includes(clarification.status)) return this.assessClarification(clarification, true);
+				if (!clarification && stage.phase === 'proposal' && stage.rewrite.review.status === 'ready') {
 					return this.beginClarification(stage.rewrite.review.wording) ? accepted : blocked;
 				}
 				return blocked;
 			case 'review-step-three-wording':
-				if (!this.services.stepThree || clarification?.history.terminal || stage.phase !== 'proposal' ||
+				if (!this.services.stepThree || stage.phase !== 'proposal' ||
 					stage.rewrite.id !== message.proposalId || typeof message.wording !== 'string' || !message.wording.trim()) return blocked;
 				return this.checkWording(message.wording);
 			case 'navigate-clarification':
 				if (!clarification || !step || step.question.id !== message.questionId || !index(message.position) ||
-					message.position >= clarification.history.path.length || !['ready','questions'].includes(clarification.status)) return blocked;
+					message.position >= clarification.history.path.length || !['ready','questions','blocked'].includes(clarification.status)) return blocked;
 				clarification.history.position = message.position;
 				clarification.alert = undefined;
 				return this.commit();
 			case 'submit-clarification': {
-				if (!clarification || !step || step.question.id !== message.questionId || !['ready','questions'].includes(clarification.status) ||
+				if (!clarification || !step || step.question.id !== message.questionId || !['ready','questions','blocked'].includes(clarification.status) ||
 					(message.skip !== undefined && message.skip !== true)) return blocked;
 				let response: Response = {kind: 'skipped'};
 				const later = clarification.history.path.slice(clarification.history.position + 1);
@@ -1094,11 +1098,12 @@ export class ReviewWorkflow {
 			}
 			case 'save-step-three-mapping': {
 				const mapping = clarification?.mapping;
-				if (!clarification || !mapping || mapping.frame.id !== message.frameId || mapping.editVersion !== message.editVersion) return blocked;
+				if (!clarification || !mapping || !['ready','questions','blocked'].includes(clarification.status) ||
+					mapping.frame.id !== message.frameId || mapping.editVersion !== message.editVersion) return blocked;
 				try {
 					clarification.mapping = saveStepThreeMapping(mapping, message.fields);
 					clarification.history.mappingEdits = {wording: mapping.wording, fields: clarification.mapping.frame.reviewFields!};
-					return this.commit();
+					return this.assessClarification(clarification, clarification.status !== 'ready');
 				} catch (error) { return {status: 'invalid', notice: error instanceof Error ? error.message : 'Invalid mapping.'}; }
 			}
 		}

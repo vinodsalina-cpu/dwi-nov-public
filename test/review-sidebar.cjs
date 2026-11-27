@@ -902,6 +902,12 @@ module.exports = async function verifySidebar() {
 		await waitFor(() => scratchPanel.snapshot.canNext, 'Scratch wording ready');
 		scratchPanel.fire('review', 'click');
 		await waitFor(() => scratchPanel.snapshot.clarification?.status === 'questions', 'Scratch file question');
+		assert.equal(scratchPanel.el('mappings-node').disabled, false, 'partial mapping can be opened');
+		scratchPanel.fire('mappings-node', 'click');
+		assert.equal(scratchPanel.el('tree-mappings').hidden, false);
+		assert.equal(scratchPanel.el('clarification-row').hidden, false, 'question remains reachable beside mapping');
+		scratchPanel.fire('clarification-node', 'click');
+		assert.equal(scratchPanel.el('tree-clarification').hidden, false);
 		const question = scratchPanel.snapshot.clarification.question.id;
 		const reference = scratchPanel.el('clarification-reference');
 		assert.equal(reference.hidden, true);

@@ -5,7 +5,7 @@ import { readPromptMapping, reviewFieldNames, type PromptMapping, type ReviewFie
 
 export const questionLimit = 7;
 export const recoveryLimit = 3;
-export const returnToInput = 'Current input cannot be processed ahead. Please utilise step 1 again';
+export const returnToInput = 'More detail is needed. Revise an answer or edit the wording to continue.';
 export type Reference = { label: string; excerpt: string };
 export type ApprovedEvidence = { relevance: 'match' | 'none' | 'unknown'; references: readonly Reference[] };
 export type Question = {
@@ -47,7 +47,8 @@ export function commitAnswer(history: ClarificationHistory, response: Response):
 	const later = history.path.splice(history.position + 1);
 	if (later.length) history.orphaned.push({ steps: later, at: new Date().toISOString() });
 	active.response = response;
-	history.mappingEdits = undefined;
+	if (history.mappingEdits) history.mappingEdits.wording = assessmentWording(history).wording;
+	delete history.terminal;
 	return true;
 }
 
@@ -126,9 +127,9 @@ function explicitQuestions(wording: string): Question[] {
 	return choices;
 }
 
-function semanticQuestions(frame: PromptMapping, history: ClarificationHistory, source: ReturnType<typeof assessmentWording>, references: readonly Reference[]) {
+function semanticQuestions(frame: PromptMapping, history: ClarificationHistory, source: ReturnType<typeof assessmentWording>, references: readonly Reference[], parsed = frame) {
 	const effective = source.wording;
-	return clarificationQuestions({ frame, parsed: frame }).map(candidate => {
+	return clarificationQuestions({ frame, parsed }).map(candidate => {
 		const quote = candidate.quotes[0];
 		const at = candidate.range?.start ?? (quote ? effective.indexOf(quote) : -1);
 		const origin = quote ? source.sourceOffset(at, quote.length) : -1;
@@ -167,12 +168,16 @@ export async function assessStepThree(history: ClarificationHistory, services: S
 	signal: AbortSignal, seed: readonly { prompt: string; quotes: string[] }[] = []): Promise<Assessment> {
 	const source = assessmentWording(history);
 	const { wording, applied } = source;
+	delete history.terminal;
 	const context = await (services.context?.(wording, signal) ?? Promise.resolve(noEvidence));
 	signal.throwIfAborted();
-	const frame = await services.map(wording, signal, id);
+	const parsed = await services.map(wording, signal, id);
 	signal.throwIfAborted();
+	let mapping = {frame: parsed, parsed, wording, editVersion: 0};
+	if (history.mappingEdits?.wording === wording) mapping = saveStepThreeMapping(mapping, history.mappingEdits.fields);
+	const frame = mapping.frame;
 	const answered = history.path.filter(step => step.response !== undefined);
-	const slots = questionLimit - answered.length;
+	const slots = Math.max(questionLimit, frame.unresolved.length);
 	const originalQuestions = explicitQuestions(history.wording);
 	const seen = new Set(answered.flatMap(({ question }) => [question.id, ...(question.control.kind === 'fields' ? question.control.fields.map(field => field.id) : [])]));
 	const generic = /^(?:(?:could|would|can|will) you )?(?:please )?(?:fix|change|update|do|make|handle)\s+(?:(?:that|this|the)\s+)?(?:thing|stuff|something|it)(?:\s+(?:from before|better|for me))?\s*[.!?]*$/iu.test(history.wording.trim());
@@ -183,7 +188,7 @@ export async function assessStepThree(history: ClarificationHistory, services: S
 	const targetWords = new Set(frame.targets.flatMap(target => words(target)
 		.filter(word => word.length >= 3 && !genericWords.has(word) && !originalWords.has(word))));
 	const resolvedGenericTarget = generic && (targetWords.size > 1 || [...targetWords].some(word => /[./][\p{L}\p{N}]/u.test(word)));
-	const inferred = semanticQuestions(frame, history, source, context.references).filter(question => {
+	const inferred = semanticQuestions(frame, history, source, context.references, parsed).filter(question => {
 		const range = question.replaces;
 		if (range && originalQuestions.some(original => original.prompt === question.prompt &&
 			original.replaces?.start === range.start && original.replaces.end === range.end)) return false;
@@ -197,29 +202,28 @@ export async function assessStepThree(history: ClarificationHistory, services: S
 		...(!answered.length ? seed.map(question => text(question.prompt, question.quotes, question.quotes.length ? wording.indexOf(question.quotes[0]) : -1)) : []),
 	];
 	const unique = [...new Map(needs.map(question => [question.id, question])).values()];
-	const actionable = !!frame.actions.length && (!generic || resolvedGenericTarget);
+	const actionable = !!frame.reviewFields?.objective?.length || !!frame.actions.length && (!generic || resolvedGenericTarget);
 	const recovery = !actionable && context.relevance !== 'match' && (generic || !frame.actions.length);
 	if (!actionable && (!unique.some(question => question.blocking) || recovery && !unique.some(question => question.blocking && !seen.has(question.id)))) {
 		const attempts = answered.filter(step => step.question.recovery).length;
 		const prompts = ['What specific action should be taken?', 'What file, component, or outcome should change?', 'What single change should be made, and where?'];
 		unique.push({ ...text(prompts[Math.min(attempts, recoveryLimit - 1)], [], attempts), ...(recovery && { recovery: true }) });
 	}
-	const blockers = unique.filter(question => question.blocking);
+	const answeredIds = new Set(answered.filter(step => step.response?.kind === 'answered').map(step => step.question.id));
+	const blockers = unique.filter(question => question.blocking && !answeredIds.has(question.id));
 	const viable = actionable && !blockers.length;
-	let mapping = viable ? { frame, parsed: frame, wording, editVersion: 0 } : undefined;
-	if (mapping && history.mappingEdits?.wording === wording) mapping = saveStepThreeMapping(mapping, history.mappingEdits.fields);
 	const pool = bundleQuestions(unique.filter(question => !seen.has(question.id)).sort((a, b) => Number(b.blocking) - Number(a.blocking)), slots);
 	const next = pool[0];
-	if (viable && (!next || slots <= 0)) return { status: 'ready', mapping, total: history.path.length, severity: 'low' };
-	if (!next || slots <= 0 || (recovery && answered.filter(step => step.question.recovery).length >= recoveryLimit)) {
+	if (viable && !next) return { status: 'ready', mapping, total: history.path.length, severity: 'low' };
+	if (!next || (recovery && answered.filter(step => step.question.recovery).length >= recoveryLimit)) {
 		history.terminal = true;
-		return { status: 'blocked', total: history.path.length, severity: 'critical', message: blockers[0]?.prompt };
+		return { status: 'blocked', mapping, total: history.path.length, severity: 'critical', message: blockers[0]?.prompt };
 	}
 	if (recovery) next.recovery = true;
 	history.path = [...answered, { question: next }];
 	history.position = answered.length;
 	return { status: 'questions', mapping,
-		total: recovery ? recoveryLimit : Math.min(questionLimit, answered.length + pool.length),
+		total: recovery ? recoveryLimit : answered.length + pool.length,
 		severity: recovery || blockers.length > 1 ? 'critical' : blockers.length ? 'high' : 'low' };
 }
 
@@ -243,7 +247,7 @@ function isSpec(value: unknown): value is AnswerSpec {
 export function restoreClarification(value: unknown): ClarificationHistory | undefined {
 	if (!isRecord(value) || value.schemaVersion !== 1 || typeof value.id !== 'string' || !value.id || typeof value.wording !== 'string' || !value.wording.trim() ||
 		typeof value.position !== 'number' || !Number.isSafeInteger(value.position) || value.position < 0 || !Array.isArray(value.path) ||
-		value.path.length > questionLimit || value.position >= Math.max(1, value.path.length) || !Array.isArray(value.orphaned) ||
+		value.position >= Math.max(1, value.path.length) || !Array.isArray(value.orphaned) ||
 		(value.terminal !== undefined && value.terminal !== true)) return;
 	const wording = value.wording;
 	if (value.mappingEdits !== undefined && (!isRecord(value.mappingEdits) || typeof value.mappingEdits.wording !== 'string' ||

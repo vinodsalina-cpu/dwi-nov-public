@@ -116,7 +116,7 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 			const lines = keys.flatMap(k => sections[k] ?? []);
 			const decisions = name === 'Decisions' ? s.clarification?.decisions ?? [] : [];
 			const draft = drafts.get(name);
-			if (!lines.length && !draft && !decisions.length) continue;
+			if (!lines.length && !draft && !decisions.length && !(s.clarificationEnabled && ['Objective','Unresolved'].includes(name))) continue;
 			const opened = openNode === name;
 			const row = element('div'); row.className = 'review-tree-row';
 			const toggle = button(name, () => {
@@ -135,7 +135,7 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 					element('dt','Answer'), element('dd',decision.answer));
 				body.append(list);
 			}
-			if (!lines.length && !draft) continue;
+			if (!lines.length && !draft && !s.clarificationEnabled) continue;
 			const edit = button(draft ? 'Done' : 'Edit', () => {
 				if (!draft) {
 					conflictNotice = undefined;
@@ -186,13 +186,13 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 		const previousStatus = clarificationStatus;
 		if (q?.status !== previousStatus) {
 			clarificationStatus = q?.status;
-			if (q?.status === 'blocked') root = 'input';
+				if (q?.status === 'blocked') root = q.question ? 'clarification' : 'input';
 			else if (q?.status === 'ready') root = 'mappings';
-			else if (q?.status === 'questions') root = canMap ? 'mappings' : 'clarification';
+				else if (q?.status === 'questions') root = 'clarification';
 		}
 		if (root === 'mappings' && !canMap) root = q?.question ? 'clarification' : 'input';
 		const reviewing = q?.status === 'ready';
-		const showQuestions = !!q?.question && q.status !== 'blocked' && (!reviewing || root === 'clarification');
+		const showQuestions = !!q?.question;
 		$('clarification-row').hidden = !showQuestions;
 		const clarificationLabel = $('clarification-name');
 		if (showQuestions && !reviewing) clarificationLabel.dataset.severity = q.severity;
@@ -201,7 +201,7 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 		$('tree-clarification').hidden = !showQuestions || root !== 'clarification';
 		$('mappings-node').disabled = !canMap;
 		$('mappings-node').classList.toggle('mapping-locked', !canMap);
-		$('mappings-node').title = canMap ? '' : 'Resolve the blocking questions to open Mappings';
+		$('mappings-node').title = canMap ? '' : 'The mapping is being checked';
 		$('clarification-terminal').hidden = q?.status !== 'blocked';
 		$('clarification-review').hidden = !reviewing || !q.reached;
 		clarification.render(q, visible && showQuestions && root === 'clarification', busy, reviewing);
@@ -209,12 +209,12 @@ function createReviewTree({snapshot, wording, revisions, post, send, saveWording
 		if (!visible || (!s.rewrite && !q)) return;
 		if (mapped?.frame && frameId !== mapped.frame.id) { frameId = mapped.frame.id; drafts.clear(); signature = undefined; }
 		if (s.clarificationEnabled && !busy && (q?.status === 'resume' || (!q && s.phase === 'proposal' &&
-			s.rewrite.review.status === 'ready' && !s.rewrite.review.groups.length))) {
+			s.rewrite.review.status === 'ready'))) {
 			Promise.resolve().then(() => { if (snapshot() === s) send('resume-clarification'); });
 		}
 		const inputOpen = root === 'input';
 		$('tree-input').hidden = !inputOpen;
-		$('rewrite-input').hidden = !inputOpen || !s.rewrite || q?.status === 'blocked';
+		$('rewrite-input').hidden = !inputOpen || !s.rewrite;
 		$('input-history').hidden = !inputOpen || !s.rewrite;
 		$('tree-mappings').hidden = root !== 'mappings';
 		$('input-node').setAttribute('aria-expanded',String(inputOpen));

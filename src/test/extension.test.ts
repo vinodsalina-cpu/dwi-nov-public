@@ -113,7 +113,7 @@ suite('Dwi Nov extension', () => {
 			await vscode.commands.executeCommand('dwiNov.scratch');
 			const duration = await start('Keep the shared link active for TBD days.');
 			assert.equal(duration.status, 'questions');
-			assert.equal(duration.mapping, undefined);
+			assert.ok(duration.mapping, 'partial mapping stays available during clarification');
 			assert.ok(duration.question);
 			assert.equal(send({type:'submit-clarification', questionId:duration.question.id, input:'NaNdays'}).status, 'invalid');
 			assert.equal(send({type:'submit-clarification', questionId:duration.question.id, input:'14 days'}).status, 'accepted');
@@ -132,7 +132,7 @@ suite('Dwi Nov extension', () => {
 				recovery = await settled();
 			}
 			assert.equal(recovery.status, 'blocked');
-			assert.equal(recovery.mapping, undefined);
+			assert.ok(recovery.mapping, 'recovery preserves the partial mapping');
 		} finally { await vscode.commands.executeCommand('dwiNov.scratch'); }
 	});
 

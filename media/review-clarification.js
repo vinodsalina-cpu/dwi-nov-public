@@ -8,7 +8,7 @@ function createClarificationView({snapshot, send, post, loadDraft, storeDraft}) 
 		if (content !== undefined) node.textContent = content;
 		return node;
 	};
-	let key, questionId, readAnswer, renderedQuestion, renderedResponse, acknowledgedAlert, busy, finalSkip;
+	let key, questionId, readAnswer, renderedQuestion, renderedResponse, acknowledgedAlert, busy;
 	const picked = new Map();
 	const fileControls = new Map();
 	const current = () => snapshot().clarification;
@@ -106,7 +106,6 @@ function createClarificationView({snapshot, send, post, loadDraft, storeDraft}) 
 	function renderQuestion(state) {
 		const { question, response } = state;
 		questionId = question.id;
-		finalSkip = false;
 		key = state.session + ':' + question.id;
 		fileControls.clear();
 		controls.replaceChildren();
@@ -124,7 +123,6 @@ function createClarificationView({snapshot, send, post, loadDraft, storeDraft}) 
 	}
 
 	form.addEventListener('input', () => {
-		finalSkip = false;
 		$('clarification-alert').textContent = '';
 		remember();
 	});
@@ -135,14 +133,11 @@ function createClarificationView({snapshot, send, post, loadDraft, storeDraft}) 
 		const input = readAnswer();
 		const empty = value => typeof value === 'string' ? !value.trim() : Array.isArray(value) ? !value.length :
 			value?.selected ? !value.selected.length && !value.other?.trim() : Object.values(value ?? {}).every(empty);
-		if (finalSkip || (current()?.response?.skip && empty(input))) send('submit-clarification', {questionId, skip: true});
+		if (current()?.response?.skip && empty(input)) send('submit-clarification', {questionId, skip: true});
 		else send('submit-clarification', {questionId, input});
 	});
 	$('clarification-reference').onclick = () => request('clarification-reference');
-	$('clarification-skip').onclick = () => {
-		if (current()?.position !== 6) send('submit-clarification', {questionId, skip: true});
-		else { finalSkip = true; $('clarification-status').textContent = 'Skipped'; $('clarification-next').focus(); }
-	};
+	$('clarification-skip').onclick = () => send('submit-clarification', {questionId, skip: true});
 	$('clarification-back').onclick = () => send('navigate-clarification', {questionId, position: current().position - 1});
 	$('clarification-retry').onclick = () => send('resume-clarification');
 
@@ -172,10 +167,10 @@ function createClarificationView({snapshot, send, post, loadDraft, storeDraft}) 
 		reference.hidden = !question?.reference;
 		reference.disabled = !!busy;
 		reference.textContent = question?.reference?.label ?? '';
-		$('clarification-next').textContent = state?.position === 6 ? 'Confirm' : 'Next';
+		$('clarification-next').textContent = 'Next';
 		$('clarification-status').textContent = checking ? 'Checking request…' : state?.status === 'failed' ? state.message ?? '' :
 			visible && state?.response?.skip ? 'Skipped' : '';
-		$('clarification-retry').hidden = state?.status !== 'failed';
+		$('clarification-retry').hidden = !['failed', 'blocked'].includes(state?.status);
 		if (state?.alert !== acknowledgedAlert) {
 			acknowledgedAlert = state?.alert;
 			$('clarification-alert').textContent = state?.alert ?? '';

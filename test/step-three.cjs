@@ -3,7 +3,8 @@ const {test} = require('node:test');
 const {setTimeout: wait} = require('node:timers/promises');
 const {validateAnswer} = require('../out/core/question-input');
 const {activeDecisions, assessStepThree, commitAnswer, newHistory, restoreClarification} = require('../out/core/step-three');
-const {readPromptMapping} = require('../out/core/prompt-mapping');
+const {readPromptMapping, mapWithModernBert} = require('../out/core/prompt-mapping');
+const {sourceRef} = require('../out/core/edit-contract');
 const {ReviewWorkflow} = require('../out/core/review-workflow');
 
 function parsed(wording, id, unresolved = [], actionable = true) {
@@ -203,20 +204,91 @@ test('go back five questions, preserve equivalent answers, and archive only a ch
 	assert.equal('orphaned' in restored.state(), false);
 });
 
-test('skips affect the candidate pool and seven committed slots afford no eighth question', async () => {
+test('sensible requests can continue past seven questions and reopen their history', async () => {
 	const history = newHistory('Update the export for the finance project.');
 	const questions = Array.from({length:8},(_, i) => `Which condition applies to output ${i + 1}?`);
 	const map = async (wording,_,id) => parsed(wording,id,questions);
-	for (let index = 0; index < 7; index++) {
+	for (let index = 0; index < 8; index++) {
 		const result = await check(history,map);
 		assert.equal(result.status, 'questions');
 		assert.equal(history.path.at(-1).question.prompt, questions[index]);
-		commitAnswer(history, {kind:'skipped'});
+		commitAnswer(history, answer('Decision ' + (index + 1)));
 	}
-	assert.equal((await check(history,map)).status, 'blocked');
-	assert.equal(history.path.length, 7);
-	assert.equal(history.terminal, true);
-	assert.deepEqual(activeDecisions(history), []);
+	assert.equal((await check(history,map)).status, 'ready');
+	assert.equal(history.path.length, 8);
+	assert.equal(history.terminal, undefined);
+	assert.equal(activeDecisions(history).length, 8);
+	assert.deepEqual(restoreClarification(history), history);
+});
+
+test('wording advice for dont and DONT still reaches editable mapping and clarification', async t => {
+	for (const shorthand of ['dont', 'DONT']) {
+		const source = `Please ${shorthand} change it until approval.`;
+		const flow = new ReviewWorkflow({
+			harper: async draft => ({...draft, findings: [{start: 7, end: 7 + shorthand.length,
+				kind: 'Spelling', message: 'Check this word.', suggestions: []}]}),
+			rewrite() { throw new Error('Keep the reviewed wording'); },
+			stepThree: {map: async (wording, _, id) => parsed(wording, id,
+				wording.includes('\n\n') ? [] : ['What does this reference refer to?'])},
+		});
+		t.after(() => flow.cancel());
+		const send = (type, fields = {}) => {
+			const {version, revision} = flow.snapshot;
+			assert.equal(flow.dispatch({type, version, revision, ...fields}).status, 'accepted', type);
+		};
+		send('edit', {text: source}); send('review');
+		for (const flag of flow.snapshot.flags) send('keep', {start: flag.start, scope: 'occurrence'});
+		send('use-reviewed-wording');
+		await until(() => flow.snapshot.clarification?.status === 'questions', shorthand + ' clarification');
+		assert.ok(flow.snapshot.rewrite.review.groups.length, 'wording advice is still present');
+		assert.ok(flow.snapshot.clarification.mapping, 'partial mapping is available');
+		assert.equal(flow.snapshot.clarification.wording, source);
+		send('submit-clarification', {questionId: flow.snapshot.clarification.question.id, input: 'The billing export.'});
+		await until(() => flow.snapshot.clarification?.status === 'ready', 'answer reassessed');
+	}
+});
+
+test('editing Unresolved creates a question and an answer reassesses it', async t => {
+	const s = harness(t, async (wording, _, id) => parsed(wording, id));
+	await until(() => s.state()?.status === 'ready', 'mapping ready');
+	const {frame, editVersion} = s.state().mapping;
+	s.accept('save-step-three-mapping', {frameId: frame.id, editVersion,
+		fields: {requirements: ['Preserve CSV quoting.'], unresolved: ['Which registry should receive the export?']}});
+	await until(() => s.state()?.status === 'questions', 'question from mapping edit');
+	assert.equal(s.state().question.prompt, 'Which registry should receive the export?');
+	assert.ok(s.state().mapping);
+	s.respond('Use the internal registry.');
+	await until(() => s.state()?.status === 'ready', 'edited question answered');
+	assert.deepEqual(s.state().decisions, [{question:'Which registry should receive the export?', answer:'Use the internal registry.'}]);
+	assert.deepEqual(s.state().mapping.frame.reviewFields.requirements, ['Preserve CSV quoting.']);
+});
+
+test('recovery keeps questions editable and revised wording can leave a blocked state', async t => {
+	const s = harness(t, async (wording, _, id) => parsed(wording, id, [], wording.includes('formatter')));
+	await until(() => s.state()?.status === 'questions', 'recovery question');
+	for (let index = 0; index < 3; index++) {
+		s.respond('Still unclear.');
+		await until(() => s.state()?.status !== 'checking', 'recovery settled');
+	}
+	assert.equal(s.state().status, 'blocked');
+	assert.ok(s.state().mapping, 'partial interpretation survives recovery');
+	s.move(0);
+	s.accept('review-step-three-wording', {proposalId: s.flow.snapshot.rewrite.id,
+		wording: 'Update the formatter configuration today.'});
+	await until(() => s.state()?.status === 'ready', 'revised wording recovered');
+	assert.equal(s.state().mapping.wording, 'Update the formatter configuration today.');
+});
+
+test('a source-bound model coverage refusal becomes a question with an editable partial mapping', async () => {
+	const source = 'Please DONT remove the export filters.';
+	const worker = {parse: async request => ({schemaVersion: 1, jobId: request.jobId,
+		source: sourceRef(request.source), kind: 'unsupported', reason: 'coverage', message: 'Unable to cover this wording.'})};
+	const history = newHistory(source);
+	const assessment = await check(history, (wording, signal, id) => mapWithModernBert(worker, wording, signal, id));
+	assert.equal(assessment.status, 'questions');
+	assert.ok(assessment.mapping);
+	assert.equal(assessment.mapping.wording, source);
+	assert.match(history.path[0].question.prompt, /must stay unchanged/u);
 });
 
 test('only incoherent recovery is capped at three, and the seventh answer can still map', async () => {
