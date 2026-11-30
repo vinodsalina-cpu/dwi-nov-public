@@ -3,14 +3,12 @@ import { completeWithQwen, QwenRewriteError } from './qwen-rewrite';
 
 const grammarEdit = [
 	'Correct grammar, spelling, capitalization and punctuation in the supplied sentence.',
-	'Split run-ons into short sentences. Preserve all requests and conditions, the original register, and the written form of numbers.',
-	'Example: "make a backup and handle the error if writes fail, retry 2 times" becomes "Make a backup. If a write fails, handle the error and retry 2 times."',
-	'Example: "run it if possible, make it easy to read, give all the steps" becomes "Run it if possible. Make it easy to read. Give all the steps."',
+	'Split run-ons into short sentences. Keep the same vocabulary and meaning. Preserve the written form of numbers.',
 ].join(' ');
 const registerEdit = [
 	'Use formal, direct wording for the supplied sentence. Remove greetings, pleasantries and first-person request framing.',
-	'Begin requests with an imperative verb. Preserve whoever owns or performs an action and keep optional language optional.',
-	'Example: "Hey, I need a report." becomes "Prepare a report."',
+	'For a request for a deliverable, begin with a direct instruction to produce it. Preserve whoever owns or performs an action.',
+	'Keep optional language optional. Copy an already formal instruction verbatim.',
 ].join(' ');
 const concisionEdit = [
 	'Remove only wording that repeats an idea already expressed in the supplied sentence.',
@@ -143,11 +141,12 @@ function onlyRemovesWords(before: string, after: string) {
 	const edited = words(after);
 	let index = 0;
 	for (const word of words(before)) if (word === edited[index]) index++;
-	return index === edited.length;
+	return edited.length > 0 && index === edited.length;
 }
 
 export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 	complete = completeWithQwen): Promise<EditSkillResult> {
+	signal.throwIfAborted();
 	const {masked, pieces, markersIn} = protect(request);
 	const envelope = {schemaVersion: 1 as const, jobId: request.jobId, source: sourceRef(request.source)};
 	async function ask(instruction: string, input: unknown, format: object, last = false) {
