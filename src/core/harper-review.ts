@@ -19,6 +19,10 @@ export function technicalLiteralRanges(text: string) {
 	return Array.from(text.matchAll(technicalLiteral), match => ({ start: match.index, end: match.index + match[0].length }));
 }
 
+export function protectedHarperRanges(text: string) {
+	return [...technicalLiteralRanges(text), ...quotationRanges(text)];
+}
+
 export async function createHarperReviewer(signal?: AbortSignal) {
 	signal?.throwIfAborted();
 	const [{ LocalLinter, Dialect, SuggestionKind }, { slimBinary }] = await Promise.all([
@@ -34,7 +38,7 @@ export async function createHarperReviewer(signal?: AbortSignal) {
 		async check(handoff: HarperHandoff, cancellation?: AbortSignal): Promise<HarperReview> {
 			cancellation?.throwIfAborted();
 			const { text, revision } = handoff;
-			const protectedRanges = [...technicalLiteralRanges(text), ...quotationRanges(text)];
+			const protectedRanges = protectedHarperRanges(text);
 			const lints = await linter.lint(text, { language: 'markdown' });
 			const findings: HarperFinding[] = [];
 			try {

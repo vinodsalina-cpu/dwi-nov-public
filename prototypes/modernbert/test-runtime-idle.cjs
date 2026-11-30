@@ -77,6 +77,10 @@ async function main() {
 				console.log(JSON.stringify({name,cycle:i, coldMs:cold.ms, warmMs:warm.ms, idleMs, before, after}));
 			}
 		}
+		const accepted = c.parse(request, signal);
+		c.setFocused(false);
+		assert.equal((await accepted).kind, 'unchanged', 'blur interrupted an accepted mapping request');
+		c.setFocused(true);
 		const first = await c.harper(draft, signal);
 		const parent = child(process.pid, 'coordinator.js');
 		const old = child(parent, harperProcess(bundle));

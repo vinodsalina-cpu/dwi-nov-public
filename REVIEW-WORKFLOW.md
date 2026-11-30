@@ -73,7 +73,7 @@ A session starts in `draft` with empty text. The observable phase is the Markov 
 **Manual QA order.** Compare a single action, an ordered request with constraints, and an ambiguous request. Expand the details to compare supporting quotes. Save one edited field and check the summary, then return to the wording while a fresh check is running.
 
 
-**Runtime packaging.** The VSIX bundles the pinned v13 FP32 ONNX graphs, tokenizer and CPU native libraries for its build target. Builders supply the verified graph directory through `DWI_ONNX_GRAPHS` and the checkpoint location through `DWI_BUILD_CHECKPOINT` when it differs from the default. The bundler checks each model artifact's SHA-256 before packaging. VS Code starts one offline Node worker on demand and disposes it at extension shutdown. Python remains available for checkpoint training, export and parity tests.
+**Runtime packaging.** The VSIX ships the v13 Q8_0 backbone, FP32 task heads and a Candle CPU worker built for the target OS and architecture. The bundler verifies the four exported files supplied through `DWI_CANDLE_BUNDLE`. Windows belonging to the same OS user share one model process per runtime identity. Formal probes score their two vocabulary alternatives in the same worker. See [native build and lifecycle](native/candle/README.md).
 
 ### Rules shared by phases
 

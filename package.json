@@ -233,7 +233,7 @@
     "test:contract": "pnpm run compile && node --test test/edit-contract.cjs",
     "test:project-context": "pnpm run compile && node --test test/project-context-core.cjs test/project-context-file-store.cjs test/review-checkpoint.cjs",
     "test:modernbert": "pnpm run compile && node prototypes/modernbert/test-runner.cjs",
-    "package": "vsce package --allow-missing-repository --out dwi-nov.vsix"
+    "package": "node scripts/package-native.cjs"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",

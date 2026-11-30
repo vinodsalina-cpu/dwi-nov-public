@@ -22,17 +22,20 @@ export class RuntimeClient {
 	private child?: ChildProcess;
 	private focused = false;
 	private disposed = false;
+	private releaseAfterJob = false;
 	private sequence = 0;
 	private pending = new Map<number, (result: unknown, error?: Error) => void>();
 	constructor(private readonly bundle: string) {}
 	setFocused(value: boolean) {
 		if (this.focused === value) return;
 		this.focused = value;
-		if (!value) this.release(new Error('Review lost focus'));
+		this.releaseAfterJob = !value && this.pending.size > 0;
+		if (!value && !this.pending.size) this.release(new Error('Review lost focus'));
 	}
 	private release(error: Error) {
 		const child = this.child;
 		this.child = undefined;
+		this.releaseAfterJob = false;
 		if (child?.connected) child.disconnect();
 		for (const finish of [...this.pending.values()]) finish(undefined, error);
 	}
@@ -65,6 +68,7 @@ export class RuntimeClient {
 				this.pending.delete(id);
 				signal.removeEventListener('abort', abort);
 				if (error) reject(error); else resolve(result);
+				if (!this.pending.size && this.releaseAfterJob) this.release(new Error('Review lost focus'));
 			};
 			this.pending.set(id, finish);
 			signal.addEventListener('abort', abort, {once: true});

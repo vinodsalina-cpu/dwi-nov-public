@@ -1,7 +1,7 @@
 import { spawn, fork, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { technicalLiteralRanges, type HarperReview } from '../harper-review';
+import { protectedHarperRanges, type HarperReview } from '../harper-review';
 import type { HarperHandoff } from '../request-review';
 import { join } from 'node:path';
 import { CandleClient } from '../modernbert/candle-client';
@@ -45,7 +45,7 @@ function startHarper(): Worker {
 		// Only one request runs on this lane. Killing its process cancels the read as well.
 		const receive = (line: string) => {
 			try {
-				const ranges = technicalLiteralRanges(draft.text);
+				const ranges = protectedHarperRanges(draft.text);
 				const parsed: HarperReview['findings'] = JSON.parse(line);
 				const findings = parsed.filter(({start, end}) => !ranges.some(r => start < r.end && end > r.start));
 				reply({result: {revision: draft.revision, text: draft.text, findings}});
