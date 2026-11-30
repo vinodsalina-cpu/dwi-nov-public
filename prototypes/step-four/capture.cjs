@@ -29,4 +29,4 @@ async function capture(cases) {
     await worker.dispose();
   }
 }
-if (require.main === module) capture(require('./examples.json')).then(rows => console.log(JSON.stringify(rows, null, 2))).catch(error => {console.error(error); process.exitCode = 1;});
+if (require.main === module) capture(process.argv[2] ? require(path.resolve(process.argv[2])) : require('./examples.json')).then(rows => console.log(JSON.stringify(rows, null, 2))).catch(error => {console.error(error); process.exitCode = 1;});

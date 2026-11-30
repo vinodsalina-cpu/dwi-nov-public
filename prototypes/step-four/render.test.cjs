@@ -24,3 +24,26 @@ test('removes a full echo in request-shaped prose', () => {
   assert.equal(render({wording: first + '\nKeep the header.\nI need a CSV file.',
     originalSections: {}, userEdits: {}}).prompt, first);
 });
+
+function prose(wording, before, after) {
+  return render({wording, originalSections: {requirements: [before]}, userEdits: {requirements: [after]}});
+}
+
+test('applies the Step 3 edit to the repeated PostgreSQL prose', () => {
+  const [item] = require('./postgres-prose-edit.json');
+  const expected = item.wording.split('\n')[0].replace('retry 3 times', 'retry once');
+  assert.deepEqual(prose(item.wording, item.edit.from, item.edit.to), {status: 'ready', prompt: expected});
+});
+test('anchors the complete sentence and preserves other quantities and CRLF', () => {
+  const wording = 'Fetch 3 batches. Retry 3 times.\r\nKeep 3 logs.';
+  assert.equal(prose(wording, 'Retry 3 times.', 'Retry once.').prompt, wording.replace('Retry 3 times.', 'Retry once.'));
+});
+test('returns ambiguous, missing or embedded prose anchors to review', () => {
+  for (const [wording, before] of [
+    ['Retry 3 times. Reconnect. Retry 3 times.', 'Retry 3 times.'],
+    ['Only retry 3 times.', 'retry 3 times.'],
+    ['Retry 3 times per host.', 'Retry 3 times'],
+    ['Keep the defaults.', 'Retry 3 times.'],
+    ['Example: `Retry 3 times.`', 'Retry 3 times.'],
+  ]) assert.equal(prose(wording, before, 'Retry once.').status, 'review');
+});
