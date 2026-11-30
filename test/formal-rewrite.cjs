@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const {test} = require('node:test');
 const {rewriteFormal} = require('../out/core/formal-rewrite');
 const {createRewriteRequest} = require('../out/core/rewrite-request');
-const {applyEditResult} = require('../out/core/edit-contract');
+const {applyEditResult, restoreEditRequest} = require('../out/core/edit-contract');
 
 const request = text => createRewriteRequest({text, revision:1}, 'source', 'job');
 const signal = new AbortController().signal;
@@ -108,6 +108,17 @@ test('overlaps two isolated sentence edits and preserves source order across pas
 	const result = await rewriteFormal(source, AbortSignal.timeout(1000), complete, 2);
 	assert.deepEqual(grammarStarted, ['write the report.', 'fix the spelling.']);
 	assert.equal(applyEditResult(source,result).value.text, 'Write the report. Fix the spelling.');
+});
+
+test('restores the host source and literal ranges after coordinator IPC', async () => {
+	const original = request("preserve 'pasword required' exactly");
+	const wire = JSON.parse(JSON.stringify(original));
+	const result = await rewriteFormal(restoreEditRequest(wire), signal, scripted([
+		{text:'Preserve DWI_LITERAL_0_END exactly.'}, {equivalent:true},
+	]));
+	assert.equal(applyEditResult(original, result).value.text, "Preserve 'pasword required' exactly.");
+	wire.source.protectedLiterals = [];
+	assert.throws(() => restoreEditRequest(wire), /serialized source snapshot changed/);
 });
 
 test('keeps digit counts and removes repeated completeness wording', async () => {

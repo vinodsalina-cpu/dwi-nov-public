@@ -9,6 +9,7 @@ import { openModernBert } from '../modernbert/runtime';
 import { Unsupported } from '../modernbert/source';
 import { forkOptions, type Job } from './client';
 import { rewriteWithCandleQwen } from './candle-qwen';
+import { restoreEditRequest } from '../edit-contract';
 
 const bundle = process.argv[2];
 const nativeHarper = join(bundle, process.platform === 'win32' ? 'dwi-harper.exe' : 'dwi-harper');
@@ -113,7 +114,7 @@ async function execute(job: Job, signal: AbortSignal) {
 	}
 	if (job.op === 'qwenRewrite') {
 		stopCandle();
-		return rewriteWithCandleQwen(bundle, job.input, signal);
+		return rewriteWithCandleQwen(bundle, restoreEditRequest(job.input), signal);
 	}
 	candle ??= new CandleClient(bundle);
 	model ??= openModernBert(bundle, candle).catch(error => { model = undefined; throw error; });
