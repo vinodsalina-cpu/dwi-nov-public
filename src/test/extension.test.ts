@@ -43,11 +43,11 @@ suite('Dwi Nov extension', () => {
 		assert.deepEqual(api.getSnapshot().history, before.history);
 	});
 
-	test('runs packaged ModernBERT, maps the edited wording and releases only after confirmation', async function () {
+	test('formally rewrites, maps the edited wording with packaged ModernBERT and releases after confirmation', async function () {
 		this.timeout(120_000);
 		type Api = ReturnType<typeof import('../extension').activate>;
 		const api = await vscode.extensions.getExtension<Api>('dwi-nov.dwi-nov')!.activate();
-		const source = 'Updatethe formatter.', proposed = 'Update the formatter.';
+		const source = 'Please update the formatter. Please update the formatter.';
 		const stamp = () => { const {version, revision} = api.getSnapshot(); return {version, revision}; };
 		const wait = async (done: () => boolean) => {
 			const deadline = Date.now() + 100_000;
@@ -63,7 +63,9 @@ suite('Dwi Nov extension', () => {
 			assert.equal(api.dispatch({...stamp(), type: 'rewrite'}).status, 'accepted');
 			await wait(() => api.getSnapshot().rewrite?.review.status === 'ready' || !!api.getSnapshot().notice && !api.getSnapshot().rewrite && api.getSnapshot().phase !== 'rewriting');
 			const proposal = api.getSnapshot().rewrite;
-			assert.equal(proposal?.proposed, proposed, api.getSnapshot().notice);
+			assert.ok(proposal, api.getSnapshot().notice);
+			const proposed = proposal.proposed;
+			assert.equal(proposed.match(/formatter/gi)?.length, 1, proposed);
 			const proposalId = proposal!.id;
 			const wording = 'Test the formatter.';
 			api.dispatch({...stamp(), type: 'check-mapping', proposalId, wording});
@@ -79,7 +81,9 @@ suite('Dwi Nov extension', () => {
 			const input = api.readWorkerInput(api.getSnapshot().version)!;
 			assert.equal(input.wording, proposed);
 			assert.equal(input.approval.kind, 'proposal');
-			assert.deepEqual(input.changes, [{rangeOffset: 6, rangeLength: 0, text: ' '}]);
+			const replayed = input.changes.slice().reverse().reduce((text, edit) =>
+				text.slice(0, edit.rangeOffset) + edit.text + text.slice(edit.rangeOffset + edit.rangeLength), source);
+			assert.equal(replayed, proposed);
 		} finally { api.dispatch({...stamp(), type: 'restore'}); }
 	});
 
@@ -127,7 +131,7 @@ suite('Dwi Nov extension', () => {
 				assert.equal(question.status, 'questions');
 				assert.ok(question.mapping, 'wording advice leaves the partial mapping editable');
 				assert.ok(question.question);
-				assert.equal(question.wording, wording);
+				assert.equal(question.wording, api.getSnapshot().rewrite!.proposed);
 				assert.equal(send({type:'review-step-three-wording', proposalId:api.getSnapshot().rewrite!.id,
 					wording:"Please don't update the affected file."}).status, 'accepted');
 				const corrected = await settled();

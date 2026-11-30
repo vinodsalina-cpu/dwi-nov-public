@@ -240,9 +240,13 @@ module.exports = async function verifySidebar() {
 	let projected;
 	let modelWording = 'Suggested wording.';
 	const formalInputs = [];
-	let rewriteNext = false, rewrites = 0;
+	let rewriteNext = false, failFirstRewrite = true, rewrites = 0;
 	extension.parse.rewrite = request => {
 		formalInputs.push(request.source.text);
+		if (failFirstRewrite) {
+			failFirstRewrite = false;
+			throw new Error('Could not reach local Qwen. Check that Ollama is running and try again.');
+		}
 		if (!rewriteNext) return {...envelope(request), kind:'unchanged'};
 		rewriteNext = false;
 		rewrites++;
@@ -377,10 +381,17 @@ module.exports = async function verifySidebar() {
 		panel.type('I do it my way.');
 		await ensure(() => panel.snapshot.canNext, 'five words and fifteen characters');
 		click('review');
-		await ensure(() => panel.snapshot.rewrite?.review.status === 'ready', 'one Next opens Step 3 with the reviewed wording');
+		await ensure(() => panel.snapshot.notice?.includes('Could not reach local Qwen'), 'mandatory rewrite failure is visible');
+		assert.equal(panel.el('step-2').getAttribute('aria-current'), 'step');
+		assert.equal(panel.snapshot.rewrite, undefined);
+		assert.equal(panel.el('copy-ready-prompt').hidden, true);
+		click('step-3');
+		assert.equal(panel.el('step-2').getAttribute('aria-current'), 'step');
+		click('review');
+		await ensure(() => panel.snapshot.rewrite?.review.status === 'ready', 'retry opens Step 3 with the checked wording');
 		assert.equal(panel.el('step-3').getAttribute('aria-current'), 'step');
 		assert.equal(panel.snapshot.rewrite.proposed, 'I do it my way.');
-		assert.deepEqual(formalInputs, ['I do it my way.']);
+		assert.deepEqual(formalInputs, ['I do it my way.', 'I do it my way.']);
 		click('step-2');
 		assert.equal(panel.el('step-2').getAttribute('aria-current'), 'step');
 		assert.equal(panel.el('source').textContent, 'I do it my way.');
@@ -870,8 +881,8 @@ module.exports = async function verifySidebar() {
 			projected = require('../out/core/text-review').projectText(panel.snapshot.text, panel.snapshot.batch.issues).text;
 			click('review'); await ensure(() => panel.snapshot.rewrite?.review.status === 'ready', 'reviewed wording in Step 3');
 			assert.equal(formalInputs.at(-1), projected);
-		rewriteNext = true;
-		panel.el('rewrite-input').click(); await ensure(() => panel.snapshot.rewrite?.proposed === modelWording && panel.snapshot.rewrite.review.status === 'ready', 'checked exact proposal');
+			rewriteNext = true;
+			panel.el('rewrite-input').click(); await ensure(() => panel.snapshot.rewrite?.proposed === modelWording && panel.snapshot.rewrite.review.status === 'ready', 'checked exact proposal');
 			assert.equal(worker.readWorkerInput(panel.snapshot.version), undefined);
 			if (undoEdit) {
 				panel.el('rewrite-text').value = 'Temporary human wording.'; panel.fire('rewrite-text', 'input');

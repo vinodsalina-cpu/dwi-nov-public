@@ -42,9 +42,9 @@ A session starts in `draft` with empty text. The observable phase is the Markov 
 | Current phase | Event and guard | Next phase or result |
 | --- | --- | --- |
 | `draft` | Entry minimums met | Run the entry check. Keep one editor visible. Editing supersedes the old result. A failed check allows retry. |
-| `draft` | Sidebar **Next** sends `start-review` after the entry check passes | Open Step 3 with the exact input if the review finds no issues. Otherwise show Step 2. Step 2 remains available from its step number. |
+| `draft` | Sidebar **Next** sends `start-review` after the entry check passes | Run the mandatory formal rewrite immediately if the review finds no issues. Otherwise show Step 2. Step 2 remains available from its step number. |
 | `text-review` | `edit`, `choose` or `validate` | Recheck the current revision. Show editable original spans and their replacement choices in one editor. A failed check allows `retry-text-review`. |
-| `text-review` | Sidebar **Next** sends `use-reviewed-wording` after the review gate passes | Open Step 3 with the exact reviewed wording. Keep the marked-up review available through history. |
+| `text-review` | Sidebar **Next** sends `use-reviewed-wording` after the review gate passes | Run the mandatory formal rewrite on the reviewed wording, then open Step 3 with its checked result. Keep the marked-up review available through history. |
 | Any reached step | Select an available step number | Change the view and keyboard focus while retaining the active draft. |
 | Revisited input | **Next** on changed, eligible text followed by **Archive and continue** | Save the active timeline and reached steps in History. Review the new draft and open Step 3 if there are no issues. |
 | `text-review` | Worker `next` with a checked, nonblank output and zero unresolved ranges | Apply the projected text as one history step and move to `ready`. |
@@ -65,7 +65,7 @@ A session starts in `draft` with empty text. The observable phase is the Markov 
 
 ### Block 3 and the editable semantic mapping
 
-1. After Block 2 clears its review gate, **Next** opens the exact reviewed wording in Step 3. Expand **Input** to use Rewrite or History.
+1. After Block 2 clears its review gate, **Next** runs the formal rewrite. Its checked result opens in Step 3. If Qwen is unavailable or the rewrite fails validation, the reviewed source stays in Step 2 for retry. Expand **Input** to use Rewrite or History.
 2. Open **Mappings** to review the parsed fields, or select **Next** to continue with the current wording. Both use the checked wording and the bundled encoder.
 3. Step 4 presents one unresolved question and its source quote at a time. **Next** saves the answer against that question in this mapping. Revisiting the same wording restores submitted answers. Changed wording gets a fresh check.
 4. The final prompt opens directly when no question remains. Explicit target paths can replace a source-backed target. Other answers remain attached to their questions. **Review details** exposes the mapping and lets the developer revise answers. **Copy prompt** copies exactly the visible prompt. **Back to revise** is available throughout.

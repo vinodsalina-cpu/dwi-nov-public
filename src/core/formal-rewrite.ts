@@ -59,8 +59,19 @@ function sentences(text: string) {
 		.filter(Boolean).map((text, index) => ({id: index + 1, text}));
 }
 
-function quantities(text: string) {
-	return [...new Set(text.match(/\b\d+(?:[.,]\d+)*(?:%|[kKmMbB]\b)?/gu) ?? [])].sort().join('|');
+function quantityFacts(text: string) {
+	const facts = new Set<string>();
+	const numbers = /(?:(around|about|approximately|roughly|at least|at most|up to|more than|less than|over|under|nearly)\s+|(~)\s*)?\b(\d+(?:,\d{3})*(?:\.\d+)?)([kmb]\b|%)?/giu;
+	for (const match of text.matchAll(numbers)) {
+		const unit = match[4]?.toLowerCase();
+		const scale = unit === 'k' ? 1e3 : unit === 'm' ? 1e6 : unit === 'b' ? 1e9 : 1;
+		const qualifier = (match[1] ?? match[2] ?? '').toLowerCase();
+		const comparable = /^(around|about|approximately|roughly|~)$/.test(qualifier) ? 'approximate' : qualifier;
+		facts.add([comparable, Number(match[3].replaceAll(',', '')) * scale, unit === '%' ? '%' : ''].join('/'));
+	}
+	// A second, contradictory retry count must also survive when the author spells it out.
+	for (const match of text.matchAll(/\bretr(?:y|ies|ying)\s+(?:it\s+)?(once|twice)\b/giu)) facts.add('retry/' + match[1].toLowerCase());
+	return [...facts].sort().join('|');
 }
 
 export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
@@ -108,7 +119,7 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 	const envelope = {schemaVersion: 1 as const, jobId: request.jobId, source: sourceRef(request.source)};
 	if (prompt === masked) return {...envelope, kind: 'unchanged'};
 	const content = pieces(prompt);
-	if (quantities(masked) !== quantities(prompt)) throw invalid('A numeric value was added, removed or changed.');
+	if (quantityFacts(masked) !== quantityFacts(prompt)) throw invalid('A quantity or its qualifier was added, removed or changed.');
 	const {equivalent} = await ask('Compare the original and the proposed prompt clause by clause. Return equivalent=true only if every distinct instruction, qualifier, value, optional preference and conflict survives and nothing new was introduced. Harmless deduplication and changes in register are allowed.',
 		{original: masked, proposed: prompt}, object({equivalent: {type: 'boolean'}}), true);
 	if (equivalent !== true) throw invalid('The meaning-preservation check did not pass.');

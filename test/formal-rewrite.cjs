@@ -45,6 +45,7 @@ test('incomplete findings, missing variants, changed values or meaning, and lost
 	for (const replies of [
 		[{findings:[{id:19,note:'unknown sentence'}]}],
 		[{findings:[{id:1,note:'indirect wording'}]}, ...clean.slice(1), {variants:[]}],
+		[...clean,{prompt:'Read 50k rows from DWI_LITERAL_0_END after approval.'}],
 		[...clean,{prompt:'Read 10k rows from DWI_LITERAL_0_END after approval.'}],
 		[...clean,{prompt:'Read around 50k rows after approval.'}],
 		[...clean,{prompt:'Read around 50k rows from DWI_LITERAL_0_END before approval.'},{equivalent:false}],
