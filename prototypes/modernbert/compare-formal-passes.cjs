@@ -23,6 +23,14 @@ const cases = [
     obligations: ['Update the export', 'Preserve existing CSV quoting', 'Withhold deployment until the author approves'],
     accepted: ['Update the export. Preserve the existing CSV quoting. Do not deploy until I approve.'],
   },
+  {
+    source: 'hey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry once. use async if possible because data is big around 10k rows, make it clean and fast, give full code dont skip anything',
+    obligations: ['Provide a Python script', 'Fetch API data and save it in PostgreSQL',
+      'Handle connection failure and retry once', 'Use async if possible', 'Account for around 10k rows',
+      'Keep the code clean and fast', 'Provide complete code without omissions'],
+    accepted: ['Provide a Python script to fetch data from an API and save in a PostgreSQL database. Also handle the error if the connection fails and retry once. Use asynchronous processing if possible because data is large (around 10k rows). Make it clean and fast. Provide the full code. Do not skip anything.'],
+    requiresEdit: true,
+  },
 ];
 
 const strategies = ['shared', 'separate'];
@@ -82,7 +90,8 @@ async function main() {
     }
   }
   console.log(JSON.stringify({coldFirstPromptMs, results}, null, 2));
-  for (const row of results) for (const mode of strategies) {
+  for (const [i, row] of results.entries()) for (const mode of strategies) {
+    if (cases[i].requiresEdit) assert.notEqual(row[mode].text, row.source, mode + ' returned no rewrite');
     assert.ok(row[mode].obligationsPreserved, mode + ' needs obligation review: ' + row[mode].text);
   }
 }

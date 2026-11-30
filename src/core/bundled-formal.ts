@@ -2,8 +2,9 @@ import {applyEditResult, sourceRef, type EditRequest, type EditSkillResult, type
 import {createRewriteRequest} from './rewrite-request';
 import type {ModernBertWorker} from './modernbert-rewrite';
 import {kinds, type Probe, type Strategy} from './modernbert/formal-probes';
+import {sentences, replaceSentences} from './formal-sentences';
+import {copyeditSentence} from './formal-copyedit';
 
-const sentences = new Intl.Segmenter('en', {granularity:'sentence'});
 const graphemes = new Intl.Segmenter('en', {granularity:'grapheme'});
 type DiffPart = {value:string[]; added?:boolean; removed?:boolean};
 const {diffArrays}: {diffArrays(a:string[], b:string[], options:{maxEditLength:number}):DiffPart[] | undefined} = require('diff');
@@ -40,10 +41,26 @@ function proposal(request: EditRequest, text: string): EditSkillResult {
 	return candidate;
 }
 
-export async function bundledFormal(worker: Pick<ModernBertWorker,'probe'|'rewrite'>, request: EditRequest,
+// Protect semantic operators and reject mid-word deletions, which can splice
+// a valid word into nonsense even when the edit contract itself validates.
+function usableNativeEdit(source: string, result: {text: string; changes: readonly {text: string; rangeOffset: number; rangeLength: number}[]}) {
+	const operators = (text: string) => text.toLowerCase().match(
+		/\b(?:do not|don't|dont|not|never|only|unless|before|after|until|if|possible|around|about|once|twice|\d+(?:[.,]\d+)*[km%]?)\b/gu) ?? [];
+	if (operators(source).join('|') !== operators(result.text).join('|')) return false;
+	return !result.changes.some(change => {
+		if (change.text || !change.rangeLength) return false;
+		const start = change.rangeOffset, end = start + change.rangeLength;
+		const withinWord = (offset: number) => /[\p{L}\p{N}]$/u.test(source.slice(0, offset)) &&
+			/^[\p{L}\p{N}]/u.test(source.slice(offset));
+		return withinWord(start) || withinWord(end);
+	});
+}
+
+export async function bundledFormal(worker: Pick<ModernBertWorker,'probe'|'rewrite'|'formalVerb'>, request: EditRequest,
 	signal: AbortSignal, strategy: Strategy) {
 	const original = request.source.text;
-	const rows = Array.from(sentences.segment(original), s => s.segment);
+	const units = sentences(original);
+	const rows = units.map(unit => unit.text);
 	const findings = rows.map(() => new Set<Probe>());
 	signal.throwIfAborted();
 	if (!original.trim()) return {original, result:proposal(request, original), findings:[]};
@@ -63,30 +80,41 @@ export async function bundledFormal(worker: Pick<ModernBertWorker,'probe'|'rewri
 		flags.forEach((flag, i) => { if (flag) findings[Math.floor(i / pass.length)].add(pass[i % pass.length]); });
 	}
 
-	async function edit(text: string, id: string) {
+	async function edit(text: string, id: string, flags?: ReadonlySet<Probe>) {
 		const input = createRewriteRequest({text, revision:request.source.revision}, request.source.id, request.jobId + '-' + id);
 		const value = applyEditResult(input, await worker.rewrite(input, signal));
 		if (!value.ok) throw new Error(value.error.message);
 		if (value.value.kind === 'failed') throw new Error(value.value.message);
-		return 'text' in value.value ? value.value.text : text;
+		if (value.value.kind === 'unsupported') return text;
+		const variant = value.value.kind === 'proposal' && usableNativeEdit(text, value.value) ? value.value.text : text;
+		// A meaning question can stay open while the style of the stated
+		// requirements is edited. Step 3 assesses the resulting wording.
+		if (!flags?.size) return variant;
+		const copy = await copyeditSentence(variant, flags, rest => worker.formalVerb(rest, signal));
+		return input.source.protectedLiterals.length && proposal(input, copy).kind === 'unsupported' ? text : copy;
 	}
 
+	const offsets = new Map(request.source.boundaries.map(b => [b.id, b.offset]));
+	const literals = request.source.protectedLiterals.map(literal => ({
+		start: offsets.get(literal.range.start)!, end: offsets.get(literal.range.end)!,
+	}));
 	const parts: string[] = [];
 	for (const [i, row] of rows.entries()) {
-		const core = row.trim();
-		const prior = rows[i - 1];
-		// Only collapse an adjacent verbatim repeat in plain single-line prose.
-		if (findings[i].has('repetition') && prior?.trim() === core && /^[\p{L}][\p{L}\p{N} ,'-]*[.!?]$/u.test(core) &&
-			!/[\r\n]/u.test(prior + row)) {
-			parts[parts.length - 1] = parts.at(-1)!.trimEnd() + row.slice(row.trimEnd().length);
+		const unit = units[i];
+		if (literals.some(l => l.start < unit.end && l.end > unit.start && (l.start < unit.start || l.end > unit.end))) {
+			parts.push(row);
 			continue;
 		}
-		if (!core || !findings[i].size) { parts.push(row); continue; }
-		const variant = await edit(core, String(i));
-		const offset = row.indexOf(core);
-		parts.push(row.slice(0, offset) + variant + row.slice(offset + core.length));
+		const prior = units[i - 1];
+		if (findings[i].has('repetition') && prior?.text === row &&
+			/^[\p{L}][\p{L}\p{N} ,'-]*[.!?]$/u.test(row) &&
+			!/[\r\n]/u.test(original.slice(prior.end, units[i].start))) {
+			parts.push('');
+		} else {
+			parts.push(findings[i].size ? await edit(row, String(i), findings[i]) : row);
+		}
 	}
-	const assembled = parts.join('');
+	const assembled = replaceSentences(original, units, parts);
 	const completed = await edit(assembled, 'whole');
 	signal.throwIfAborted();
 	return {original, result:proposal(request, completed), findings:findings.map(row => [...row])};

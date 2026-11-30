@@ -134,6 +134,21 @@ export async function openModernBert(bundle: string) {
 			}
 		}
 		const plainIds = async (text: string) => (await tokenizer.encode(text, null, {addSpecialTokens:false})).getIds();
+		// A formal verb slot follows "Please" so each alternative has one
+		// word-initial vocabulary token, even when its capitalized form has several.
+		async function formalVerb(followingText: string) {
+			const labels = ['provide', 'supply'];
+			const options = await Promise.all(labels.map(label => plainIds(' ' + label)));
+			if (options.some(ids => ids.length !== 1)) throw new Error('Expected single-token formal alternatives.');
+			const cls = tokenizerData.added_tokens.find(t => t.content === '[CLS]')!.id;
+			const sep = tokenizerData.added_tokens.find(t => t.content === '[SEP]')!.id;
+			const prefix = [cls, ...await plainIds('Please')];
+			const suffix = await plainIds(' ' + followingText);
+			const ids = [...prefix, maskId!, ...suffix.slice(0, recipe.max_tokens - prefix.length - 2), sep];
+			const output = await encode(ids, [prefix.length], new Float32Array(width), 'insertion_logits');
+			const logits = data(output);
+			return labels[maxIndex(options.map(([token]) => logits[token]))];
+		}
 		async function probe(sentences: string[], kinds: Probe[]) {
 			// Tokenize source separately from the masks so a literal "[MASK]" cannot become a question.
 			const ids = await plainIds(sentences.map((sentence, i) => (i + 1) + '. ' + sentence).join('\n'));
@@ -160,7 +175,7 @@ export async function openModernBert(bundle: string) {
 			const logits = data(output);
 			return positions.map((_, i) => logits[i * output.dims[1] + yes[0]] > logits[i * output.dims[1] + no[0]]);
 		}
-		return { infer, probe, dispose };
+		return { infer, probe, formalVerb, dispose };
 	} catch (error) {
 		await dispose();
 		throw error;

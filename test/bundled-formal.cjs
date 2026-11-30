@@ -1,0 +1,49 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {sentences, replaceSentences} = require('../out/core/formal-sentences');
+const {copyeditSentence} = require('../out/core/formal-copyedit');
+const {bundledFormal} = require('../out/core/bundled-formal');
+const {applyEditResult, sourceRef, sourceRange} = require('../out/core/edit-contract');
+const {createRewriteRequest} = require('../out/core/rewrite-request');
+
+test('lowercase starts split at true boundaries and retain literal offsets and layout', () => {
+  const input = '  Ask Dr. smith about v1.2 and e.g. dates. then send it.\r\n\r\nStop!  ';
+  const units = sentences(input);
+  assert.deepEqual(units.map(u => u.text), ['Ask Dr. smith about v1.2 and e.g. dates.', 'then send it.', 'Stop!']);
+  for (const u of units) assert.equal(input.slice(u.start, u.end), u.text);
+  assert.equal(replaceSentences(input, units, units.map(u => u.text)), input);
+});
+
+test('findings select edits, and the actual verb choice reaches the assembled wording', async () => {
+  const choices = [];
+  const choose = async rest => { choices.push(rest); return 'supply'; };
+  const edit = (s, flags) => copyeditSentence(s, new Set(flags), choose);
+  const text = 'hey i need a brief report';
+  assert.equal(await edit(text, ['repetition']), text);
+  assert.equal(await edit(text, ['register']), 'Supply a brief report.');
+  assert.deepEqual(choices, ['a brief report']);
+  for (const s of ['I need a report signed.', 'I need to approve the report.', 'When ready, run the tests.', 'Return `api` exactly.']) {
+    assert.equal(await edit(s, ['register','structure']), s);
+  }
+  assert.deepEqual(choices, ['a brief report']);
+});
+
+test('reject a model edit that deletes part of a word during whole-prompt assembly', async () => {
+  const original = 'Give the complete report.';
+  const request = createRewriteRequest({text: original, revision: 0}, 'regression', 'formal');
+  const worker = {
+    probe: async (_, kinds) => kinds.map(() => true),
+    formalVerb: async () => 'provide',
+    rewrite: async r => {
+      const base = {schemaVersion: 1, jobId: r.jobId, source: sourceRef(r.source)};
+      if (!r.jobId.endsWith('-whole')) return {...base, kind: 'unchanged'};
+      assert.equal(r.source.text, 'Provide the complete report.');
+      return {...base, kind:'proposal', edits:[{id:'truncate',kind:'delete',range:sourceRange(r.source, 5, 6)}]};
+    },
+  };
+  for (const mode of ['shared', 'separate']) {
+    const compared = await bundledFormal(worker, request, new AbortController().signal, mode);
+    assert.equal(compared.original, original);
+    assert.equal(applyEditResult(request, compared.result).value.text, 'Provide the complete report.');
+  }
+});

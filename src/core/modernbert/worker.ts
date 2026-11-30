@@ -9,9 +9,10 @@ async function main() {
 	try {
 		for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
 			const message = JSON.parse(line);
-			if (message.operation === 'formal-probe') {
+			if (message.operation === 'formal-probe' || message.operation === 'formal-verb') {
 				let response;
-				try { response = await runtime.probe(message.sentences, message.kinds); }
+				try { response = message.operation === 'formal-verb' ? await runtime.formalVerb(message.followingText) :
+					await runtime.probe(message.sentences, message.kinds); }
 				catch (err) {
 					response = err instanceof Unsupported ? {unsupported: err.reason} : {error: 'Bundled formal analysis failed.'};
 				}

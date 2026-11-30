@@ -32,6 +32,12 @@ export class ModernBertWorker {
 	readonly probe = (sentences: string[], kinds: Probe[], signal: AbortSignal) =>
 		this.run({operation: 'formal-probe', sentences, kinds}, signal);
 
+	readonly formalVerb = async (followingText: string, signal: AbortSignal) => {
+		const verb = await this.run({operation: 'formal-verb', followingText}, signal);
+		if (verb !== 'provide' && verb !== 'supply') throw new Error('Invalid bundled formal verb.');
+		return verb;
+	};
+
 	private run(message: unknown, signal: AbortSignal): Promise<unknown> {
 		signal.throwIfAborted();
 		if (this.disposed) return Promise.reject(new Error('ModernBERT worker is disposed.'));

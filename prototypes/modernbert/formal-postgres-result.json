@@ -1,0 +1,127 @@
+{
+  "environment": "Linux ARM64, two vCPUs, 3 GiB; bundled v13 ONNX",
+  "timing": "Eight warm runs per variant with alternating model order; request creation through final edit validation.",
+  "before": {
+    "sentenceCount": 1,
+    "outcomeLabels": [
+      "proposal",
+      "unchanged",
+      "needs-context"
+    ],
+    "outcomeLogits": [
+      10.268472671508789,
+      -9989.7314453125,
+      -7.614574432373047
+    ],
+    "sourceUnits": 242,
+    "deletedUnits": 0,
+    "nonemptyInsertions": 0,
+    "returnedKind": "unchanged"
+  },
+  "after": {
+    "source": "hey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry once. use async if possible because data is big around 10k rows, make it clean and fast, give full code dont skip anything",
+    "obligations": [
+      "Provide a Python script",
+      "Fetch API data and save it in PostgreSQL",
+      "Handle connection failure and retry once",
+      "Use async if possible",
+      "Account for around 10k rows",
+      "Keep the code clean and fast",
+      "Provide complete code without omissions"
+    ],
+    "original": {
+      "text": "hey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry once. use async if possible because data is big around 10k rows, make it clean and fast, give full code dont skip anything",
+      "findings": [],
+      "samplesMs": [
+        0.13608399999975518,
+        0.11516599999958999,
+        0.15054199999940465,
+        0.10833300000012969,
+        0.11654100000123435,
+        0.12254099999881873,
+        0.2071670000004815,
+        0.10925000000133878
+      ],
+      "medianMs": 0.11954100000002654,
+      "obligationsPreserved": [
+        "Provide a Python script",
+        "Fetch API data and save it in PostgreSQL",
+        "Handle connection failure and retry once",
+        "Use async if possible",
+        "Account for around 10k rows",
+        "Keep the code clean and fast",
+        "Provide complete code without omissions"
+      ]
+    },
+    "separate": {
+      "text": "Provide a Python script to fetch data from an API and save in a PostgreSQL database. Also handle the error if the connection fails and retry once. Use asynchronous processing if possible because data is large (around 10k rows). Make it clean and fast. Provide the full code. Do not skip anything.",
+      "findings": [
+        [
+          "register",
+          "structure",
+          "repetition"
+        ],
+        [
+          "register",
+          "structure",
+          "repetition"
+        ]
+      ],
+      "samplesMs": [
+        526.5855829999996,
+        563.8489580000005,
+        530.9604589999999,
+        517.6486249999998,
+        525.4427090000008,
+        524.3209580000002,
+        545.6009589999994,
+        530.3143339999988
+      ],
+      "medianMs": 528.4499584999992,
+      "obligationsPreserved": [
+        "Provide a Python script",
+        "Fetch API data and save it in PostgreSQL",
+        "Handle connection failure and retry once",
+        "Use async if possible",
+        "Account for around 10k rows",
+        "Keep the code clean and fast",
+        "Provide complete code without omissions"
+      ]
+    },
+    "shared": {
+      "text": "Provide a Python script to fetch data from an API and save in a PostgreSQL database. Also handle the error if the connection fails and retry once. Use asynchronous processing if possible because data is large (around 10k rows). Make it clean and fast. Provide the full code. Do not skip anything.",
+      "findings": [
+        [
+          "register",
+          "structure",
+          "repetition"
+        ],
+        [
+          "register",
+          "structure",
+          "repetition"
+        ]
+      ],
+      "samplesMs": [
+        387.06491700000015,
+        391.50766699999986,
+        389.411583000001,
+        389.226458000001,
+        383.47849999999926,
+        378.2185420000005,
+        387.7687079999996,
+        384.52566699999807
+      ],
+      "medianMs": 387.4168124999999,
+      "obligationsPreserved": [
+        "Provide a Python script",
+        "Fetch API data and save it in PostgreSQL",
+        "Handle connection failure and retry once",
+        "Use async if possible",
+        "Account for around 10k rows",
+        "Keep the code clean and fast",
+        "Provide complete code without omissions"
+      ]
+    }
+  }
+}

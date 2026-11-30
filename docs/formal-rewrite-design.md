@@ -59,6 +59,14 @@ Times are medians of eight runs per cell in the same Linux ARM64 container (two 
 
 Reproduce from the bundled build with `pnpm exec node prototypes/modernbert/compare-formal-passes.cjs`. The harness checks the original and matches candidate text against obligation-reviewed wordings. New wording requires review. [Raw timings, flags, prompts and outputs](../prototypes/modernbert/formal-pass-results.json)
 
+### Lowercase run-on and empty edit plans
+
+On the verbatim Python/API/PostgreSQL request, v13 selected the proposal outcome but decoded 242 KEEP labels and zero inserted fragments. The resulting edit list was empty. Previously the bundled sentence path received only a signal to run inference, and treated the lowercase start after “retry once.” as part of the same sentence.
+
+The bundled and Ollama paths now share the source-offset splitter. Bundled mode uses the register and structure flags for constrained prose edits, including splitting independent imperatives. For a recognized request for a deliverable, the bundled encoder scores formal verb alternatives in context. The extension supplies the bounded constructions, punctuation and terminology rules. A native clarification outcome can coexist with wording cleanup. The subsequent context stage still evaluates the resulting request. Native edits that truncate a word by deletion or change a guarded operator or quantity are discarded in favor of the preceding wording. The original remains available in the review.
+
+The comparison harness requires an actual change on this case. Both modes produced the same six sentences in all eight warm runs and preserved the original retry count, optional async preference, approximate volume and complete deliverable. The three earlier comparison cases also passed. [Exact source, candidate texts, timing samples and decoder trace](../prototypes/modernbert/formal-postgres-result.json)
+
 ## Starting examples for evaluation
 
 | Source and context | Intended behavior |
