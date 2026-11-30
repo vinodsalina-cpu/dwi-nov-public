@@ -2,16 +2,11 @@ import { sourceRange, sourceRef, type EditPiece, type EditRequest, type EditSkil
 import { completeWithQwen, QwenRewriteError } from './qwen-rewrite';
 
 const sentenceEdit = [
-	'Copyedit the single sentence supplied as data. Return the edited text in the text field.',
-	'Correct grammar, capitalization and punctuation. Break a run-on into short sentences when it improves readability.',
-	'Use concise, formal wording. Express requests as direct instructions. Remove greetings, pleasantries, conversational filler and words that add no meaning.',
-	'Change first-person framing such as "I need" or "we want" to direct instructions. Preserve who owns or performs an action when it matters.',
-	'Keep every request and condition. Copy numbers in their original form, including digits.',
-	'Keep optional language optional and retain each independent request as a request.',
-	'Example: "hey i need a backup, also handle errors and retry 2 times if a write fails" becomes "Create a backup. If a write fails, handle the error and retry 2 times."',
-	'Example: "please run it if possible, make it easy to read, give all the steps dont skip anything" becomes "Run it if possible. Ensure the output is readable. Provide all steps."',
-	'Use only the information in the supplied sentence. Do not answer it, invent requirements, add headings or turn it into a specification.',
-	'If the sentence is already concise and formal, copy it unchanged.',
+	'Copyedit the supplied sentence into concise, formal English. Return its edited wording in the text field.',
+	'Remove greetings, first-person request framing, pleasantries and redundant words. Use direct instructions for requests.',
+	'Correct grammar and split run-ons. Preserve every distinct action, condition and preference, including who performs an action.',
+	'Copy digits and literal markers exactly. Retain words that make an action optional or a quantity approximate.',
+	'Use only the supplied sentence. Do not answer it or add details. Copy it unchanged if it is already concise and formal.',
 ].join(' ');
 const deduplicate = [
 	'Review these edited sentences in their given order. Return pairs of IDs only for sentences with identical meaning.',
