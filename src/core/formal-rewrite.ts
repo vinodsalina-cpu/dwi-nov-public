@@ -156,7 +156,7 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 				if (instruction === concisionEdit) text = text.replace(repeatedCompleteness, '$1');
 				edits.set(sentence, text);
 			}
-			const safe = quantityFacts(source) === quantityFacts(text) && markersIn(source) === markersIn(text) &&
+			const safe = text.length > 0 && quantityFacts(source) === quantityFacts(text) && markersIn(source) === markersIn(text) &&
 				optional.test(source) === optional.test(text) && sameQuotedText(source, text) && !/[\r\n]/u.test(text) &&
 				(instruction === grammarEdit || sentences(text).length === 1) &&
 				(instruction !== concisionEdit || onlyRemovesWords(source, text));
