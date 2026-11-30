@@ -1,0 +1,47 @@
+Step 4 prompt comparison · 30 November 2026
+
+Linux ARM64 · ModernBERT v13 · Qwen3.5-0.8B Q4_0 (507,154,688 bytes)
+Decoder SHA-256  444406ddd926550c724ec18d5120a9d40ded44908a063b0e66e9a7e5464c652c
+Decoder runtime  node-llama-cpp 3.22.4 on CPU, greedy decoding, fresh context per case
+Baseline         Current ready-prompt copy path, empty attached context, source commit ede07a1
+Input            Both ready Step 3 snapshots replayed byte-for-byte. See frames.json and inputs.json.
+Display          Text wraps to fit. Exact output strings are in rendered.json and decoder.json.
+
+postgres
+
+Current                                        │ Deterministic prototype                        │ 507 MB decoder
+────────────────────────────────────────────── │ ────────────────────────────────────────────── │ ──────────────────────────────────────────────
+hey i need python script to fetch data from    │ hey i need python script to fetch data from    │ {
+api and save in postgres db, also handle error │ api and save in postgres db, also handle error │   "objective": "Create a Python script that
+if connection fail and retry 3 times. use      │ if connection fail and retry 3 times. use      │ fetches data from an API, saves it to a
+async if possible because data is big around   │ async if possible because data is big around   │ PostgreSQL database, handles connection
+50k rows, make it clean and fast, give full    │ 50k rows, make it clean and fast, give full    │ failures with a 3-retry mechanism, and uses
+code dont skip anything                        │ code dont skip anything                        │ async operations for high performance with 50k
+use async if possible because data is big      │                                                │ rows. The code must be clean, fast, and
+around 50k rows, make it clean and fast, give  │                                                │ include full implementation without skipping
+full code dont skip anything.                  │                                                │ any lines.",
+hey i need python script to fetch data from    │                                                │   "requirements": [
+api and save in postgres db, also handle error │                                                │     "Fetch data from an API",
+if connection fail and retry 3 times.          │                                                │     "Save fetched data to PostgreSQL
+                                               │                                                │ database",
+                                               │                                                │     "Handle connection failures with a 3-retry
+                                               │                                                │ mechanism",
+                                               │                                                │     "Use async operations for high
+                                               │                                                │ performance",
+                                               │                                                │     "Ensure the code is clean and fast",
+                                               │                                                │     "Provide full code without skipping any
+                                               │                                                │ lines"
+                                               │                                                │   ]
+                                               │                                                │ }
+
+changed-requirement
+
+Current                                        │ Deterministic prototype                        │ 507 MB decoder
+────────────────────────────────────────────── │ ────────────────────────────────────────────── │ ──────────────────────────────────────────────
+Update the API client.                         │ Update the API client.                         │ Update the API client with retry logic to
+Requirements:                                  │ Requirements:                                  │ handle connection failures once, while
+- Retry failed connections 3 times.            │ - Retry failed connections once.               │ preserving the response format.
+- Preserve the response format.                │ - Preserve the response format.                │
+                                               │                                                │
+Requirements: Retry failed connections once.   │                                                │
+Preserve the response format.                  │                                                │

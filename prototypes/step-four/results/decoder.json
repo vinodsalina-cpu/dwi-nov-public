@@ -1,0 +1,12 @@
+[
+  {
+    "id": "postgres",
+    "prompt": "{\n  \"objective\": \"Create a Python script that fetches data from an API, saves it to a PostgreSQL database, handles connection failures with a 3-retry mechanism, and uses async operations for high performance with 50k rows. The code must be clean, fast, and include full implementation without skipping any lines.\",\n  \"requirements\": [\n    \"Fetch data from an API\",\n    \"Save fetched data to PostgreSQL database\",\n    \"Handle connection failures with a 3-retry mechanism\",\n    \"Use async operations for high performance\",\n    \"Ensure the code is clean and fast\",\n    \"Provide full code without skipping any lines\"\n  ]\n}",
+    "stopReason": "eogToken"
+  },
+  {
+    "id": "changed-requirement",
+    "prompt": "Update the API client with retry logic to handle connection failures once, while preserving the response format.",
+    "stopReason": "eogToken"
+  }
+]

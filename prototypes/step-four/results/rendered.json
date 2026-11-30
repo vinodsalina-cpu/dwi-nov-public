@@ -1,0 +1,18 @@
+[
+  {
+    "id": "postgres",
+    "current": "hey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry 3 times. use async if possible because data is big around 50k rows, make it clean and fast, give full code dont skip anything\nuse async if possible because data is big around 50k rows, make it clean and fast, give full code dont skip anything.\nhey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry 3 times.",
+    "deterministic": {
+      "status": "ready",
+      "prompt": "hey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry 3 times. use async if possible because data is big around 50k rows, make it clean and fast, give full code dont skip anything"
+    }
+  },
+  {
+    "id": "changed-requirement",
+    "current": "Update the API client.\nRequirements:\n- Retry failed connections 3 times.\n- Preserve the response format.\n\nRequirements: Retry failed connections once.\nPreserve the response format.",
+    "deterministic": {
+      "status": "ready",
+      "prompt": "Update the API client.\nRequirements:\n- Retry failed connections once.\n- Preserve the response format."
+    }
+  }
+]
