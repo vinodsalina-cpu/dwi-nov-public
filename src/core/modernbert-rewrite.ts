@@ -1,3 +1,4 @@
+import type { Probe } from './modernbert/formal-probes';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 import type { EditRequest } from './edit-contract';
@@ -25,10 +26,13 @@ export class ModernBertWorker {
 		}
 	}
 
-	readonly rewrite = (request: EditRequest, signal: AbortSignal) => this.run(request, signal, false);
-	readonly parse = (request: EditRequest, signal: AbortSignal) => this.run(request, signal, true);
+	readonly rewrite = (request: EditRequest, signal: AbortSignal) => this.run(request, signal);
+	readonly parse = (request: EditRequest, signal: AbortSignal) => this.run({operation: 'parse', request}, signal);
 
-	private run(request: EditRequest, signal: AbortSignal, parseOnly: boolean): Promise<unknown> {
+	readonly probe = (sentences: string[], kinds: Probe[], signal: AbortSignal) =>
+		this.run({operation: 'formal-probe', sentences, kinds}, signal);
+
+	private run(message: unknown, signal: AbortSignal): Promise<unknown> {
 		signal.throwIfAborted();
 		if (this.disposed) return Promise.reject(new Error('ModernBERT worker is disposed.'));
 		if (this.pending) return Promise.reject(new Error('ModernBERT worker is busy.'));
@@ -42,7 +46,7 @@ export class ModernBertWorker {
 				const child = this.child ?? this.start();
 				const write = () => {
 					if (this.child !== child || signal.aborted) return;
-					child.stdin.write(JSON.stringify(parseOnly ? {operation: 'parse', request} : request) + '\n', error => {
+					child.stdin.write(JSON.stringify(message) + '\n', error => {
 						if (error && this.child === child) this.stop(error);
 					});
 				};

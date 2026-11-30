@@ -43,49 +43,62 @@ suite('Dwi Nov extension', () => {
 		assert.deepEqual(api.getSnapshot().history, before.history);
 	});
 
-	test('formally rewrites, maps the edited wording with packaged ModernBERT and releases after confirmation', async function () {
-		this.timeout(120_000);
-		type Api = ReturnType<typeof import('../extension').activate>;
-		const api = await vscode.extensions.getExtension<Api>('dwi-nov.dwi-nov')!.activate();
-		const source = 'Please update the formatter. Please update the formatter.';
-		const stamp = () => { const {version, revision} = api.getSnapshot(); return {version, revision}; };
-		const wait = async (done: () => boolean) => {
-			const deadline = Date.now() + 100_000;
-			while (!done()) {
-				assert.ok(Date.now() < deadline, api.getSnapshot().notice ?? 'ModernBERT timed out');
-				await new Promise(resolve => setTimeout(resolve, 25));
+	for (const mode of ['bundled-shared', 'bundled-separate']) {
+		test(`rewrites in ${mode} mode, maps with packaged ModernBERT and releases the selected wording`, async function () {
+			this.timeout(120_000);
+			type Api = ReturnType<typeof import('../extension').activate>;
+			const api = await vscode.extensions.getExtension<Api>('dwi-nov.dwi-nov')!.activate();
+			const source = 'Please update the formatter. Please update the formatter.';
+			const stamp = () => { const {version, revision} = api.getSnapshot(); return {version, revision}; };
+			const wait = async (done: () => boolean) => {
+				const deadline = Date.now() + 100_000;
+				while (!done()) {
+					assert.ok(Date.now() < deadline, api.getSnapshot().notice ?? 'ModernBERT timed out');
+					await new Promise(resolve => setTimeout(resolve, 25));
+				}
+			};
+			const config = vscode.workspace.getConfiguration('dwiNov');
+			const previous = config.inspect<string>('formalRewrite')?.globalValue;
+			try {
+				await config.update('formalRewrite', mode, vscode.ConfigurationTarget.Global);
+				api.dispatch({...stamp(), type: 'edit', text: source});
+				api.dispatch({...stamp(), type: 'review'});
+				for (const flag of api.getSnapshot().flags) api.dispatch({...stamp(), type: 'keep', start: flag.start, scope: 'occurrence'});
+				assert.equal(api.dispatch({...stamp(), type: 'rewrite'}).status, 'accepted');
+				await wait(() => api.getSnapshot().rewrite?.review.status === 'ready' || !!api.getSnapshot().notice && !api.getSnapshot().rewrite && api.getSnapshot().phase !== 'rewriting');
+				const proposal = api.getSnapshot().rewrite;
+				assert.ok(proposal, api.getSnapshot().notice);
+				const proposed = proposal.proposed;
+				assert.equal(proposed.match(/formatter/gi)?.length, 1, proposed);
+				const proposalId = proposal!.id;
+				const wording = 'Test the formatter.';
+				api.dispatch({...stamp(), type: 'check-mapping', proposalId, wording});
+				await wait(() => api.getSnapshot().mapping?.status !== 'checking');
+				const mapping = api.getSnapshot().mapping;
+				assert.ok(mapping && 'frame' in mapping, JSON.stringify(mapping));
+				assert.ok(mapping.frame.evidence.length && mapping.frame.evidence.every(quote => wording.includes(quote)));
+				const frame = {...mapping.frame, scope: ['developer supplied scope']};
+				assert.equal(api.dispatch({...stamp(), type: 'save-mapping', proposalId, frameId: frame.id, editVersion: 0, frame}).status, 'accepted');
+				assert.equal(api.readWorkerInput(api.getSnapshot().version), undefined);
+				api.dispatch({...stamp(), type: 'back-from-mapping', proposalId});
+				const keepSource = mode === 'bundled-separate';
+				const selection = keepSource ? source : proposed;
+				const confirmation = keepSource ? {type: 'keep-draft' as const, proposalId} :
+					{type: 'confirm-rewrite' as const, proposalId, wording: proposed};
+				assert.equal(api.dispatch({...stamp(), ...confirmation}).status, 'accepted');
+				const input = api.readWorkerInput(api.getSnapshot().version)!;
+				assert.equal(input.sourceText, source);
+				assert.equal(input.wording, selection);
+				assert.equal(input.approval.kind, keepSource ? 'source' : 'proposal');
+				const replayed = input.changes.slice().reverse().reduce((text, edit) =>
+					text.slice(0, edit.rangeOffset) + edit.text + text.slice(edit.rangeOffset + edit.rangeLength), source);
+				assert.equal(replayed, selection);
+			} finally {
+				api.dispatch({...stamp(), type: 'restore'});
+				await config.update('formalRewrite', previous, vscode.ConfigurationTarget.Global);
 			}
-		};
-		try {
-			api.dispatch({...stamp(), type: 'edit', text: source});
-			api.dispatch({...stamp(), type: 'review'});
-			for (const flag of api.getSnapshot().flags) api.dispatch({...stamp(), type: 'keep', start: flag.start, scope: 'occurrence'});
-			assert.equal(api.dispatch({...stamp(), type: 'rewrite'}).status, 'accepted');
-			await wait(() => api.getSnapshot().rewrite?.review.status === 'ready' || !!api.getSnapshot().notice && !api.getSnapshot().rewrite && api.getSnapshot().phase !== 'rewriting');
-			const proposal = api.getSnapshot().rewrite;
-			assert.ok(proposal, api.getSnapshot().notice);
-			const proposed = proposal.proposed;
-			assert.equal(proposed.match(/formatter/gi)?.length, 1, proposed);
-			const proposalId = proposal!.id;
-			const wording = 'Test the formatter.';
-			api.dispatch({...stamp(), type: 'check-mapping', proposalId, wording});
-			await wait(() => api.getSnapshot().mapping?.status !== 'checking');
-			const mapping = api.getSnapshot().mapping;
-			assert.ok(mapping && 'frame' in mapping, JSON.stringify(mapping));
-			assert.ok(mapping.frame.evidence.length && mapping.frame.evidence.every(quote => wording.includes(quote)));
-			const frame = {...mapping.frame, scope: ['developer supplied scope']};
-			assert.equal(api.dispatch({...stamp(), type: 'save-mapping', proposalId, frameId: frame.id, editVersion: 0, frame}).status, 'accepted');
-			assert.equal(api.readWorkerInput(api.getSnapshot().version), undefined);
-			api.dispatch({...stamp(), type: 'back-from-mapping', proposalId});
-			assert.equal(api.dispatch({...stamp(), type: 'confirm-rewrite', proposalId, wording: proposed}).status, 'accepted');
-			const input = api.readWorkerInput(api.getSnapshot().version)!;
-			assert.equal(input.wording, proposed);
-			assert.equal(input.approval.kind, 'proposal');
-			const replayed = input.changes.slice().reverse().reduce((text, edit) =>
-				text.slice(0, edit.rangeOffset) + edit.text + text.slice(edit.rangeOffset + edit.rangeLength), source);
-			assert.equal(replayed, proposed);
-		} finally { api.dispatch({...stamp(), type: 'restore'}); }
-	});
+		});
+	}
 
 	test('routes real Step 3 assessments through a typed answer and three-attempt recovery', async function () {
 		this.timeout(120_000);

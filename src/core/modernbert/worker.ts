@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline';
 import type { EditRequest } from '../edit-contract';
+import { Unsupported } from './source';
 import { envelope } from './decode';
 import { openModernBert } from './runtime';
 
@@ -8,6 +9,15 @@ async function main() {
 	try {
 		for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
 			const message = JSON.parse(line);
+			if (message.operation === 'formal-probe') {
+				let response;
+				try { response = await runtime.probe(message.sentences, message.kinds); }
+				catch (err) {
+					response = err instanceof Unsupported ? {unsupported: err.reason} : {error: 'Bundled formal analysis failed.'};
+				}
+				process.stdout.write(JSON.stringify(response) + '\n');
+				continue;
+			}
 			const parseOnly = message.operation === 'parse';
 			const request: EditRequest = parseOnly ? message.request : message;
 			let result;

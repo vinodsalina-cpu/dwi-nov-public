@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { join } from 'node:path';
+import { bundledFormal } from './core/bundled-formal';
 import { ModernBertWorker } from './core/modernbert-rewrite';
 import { mapWithModernBert } from './core/prompt-mapping';
 import { ReviewWorkflow, localServices, type ReviewServices, type ReviewCommand } from './core/review-workflow';
@@ -34,6 +35,12 @@ export function activate(context: vscode.ExtensionContext) {
 	const mapPrompt: NonNullable<ReviewServices['mapPrompt']> = (wording, signal, id) =>
 		runModel(signal, () => mapWithModernBert(worker, wording, signal, id));
 	return activateReview(context, {...localServices,
+		rewrite(request, signal) {
+			const mode = vscode.workspace.getConfiguration('dwiNov').get<string>('formalRewrite');
+			if (mode === 'ollama') return localServices.rewrite(request, signal);
+			return runModel(signal, async () => (await bundledFormal(worker, request, signal,
+				mode === 'bundled-separate' ? 'separate' : 'shared')).result);
+		},
 		mapPrompt, stepThree: {map: mapPrompt}},
 		{headless: false, projectContext: true});
 }

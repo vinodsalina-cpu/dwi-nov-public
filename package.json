@@ -189,6 +189,13 @@
     "configuration": {
       "title": "Dwi Nov",
       "properties": {
+        "dwiNov.formalRewrite": {
+          "type": "string",
+          "enum": ["bundled-shared", "bundled-separate", "ollama"],
+          "default": "bundled-shared",
+          "scope": "application",
+          "description": "Select the formal rewrite engine. Bundled modes analyze register, structure and repetition locally in one pass or in separate passes. The Ollama option uses the existing local Qwen engine."
+        },
         "dwiNov.logging.enabled": {
           "type": "boolean",
           "default": false,
