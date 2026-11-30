@@ -35,7 +35,7 @@ export async function rewriteWithQwen(request: EditRequest, cancellation: AbortS
 }
 
 export async function completeWithQwen(text: string, system: string, cancellation: AbortSignal,
-	operation: 'rewrite' | 'check'): Promise<string> {
+	operation: 'rewrite' | 'check', format: object | 'json' = 'json', keepAlive: number | string = 0): Promise<string> {
 	cancellation.throwIfAborted();
 	const signal = AbortSignal.any([cancellation, AbortSignal.timeout(60_000)]);
 	let response: Response | undefined;
@@ -47,13 +47,13 @@ export async function completeWithQwen(text: string, system: string, cancellatio
 			signal,
 			body: JSON.stringify({
 				model,
-				format: 'json',
+				format,
 				stream: false,
 				think: false,
 				// An overlong request must fail before the model silently drops source constraints.
 				truncate: false,
 				shift: false,
-				keep_alive: 0,
+				keep_alive: keepAlive,
 				options: { temperature: 0, num_ctx: 4096, num_predict: 1024 },
 				messages: [
 					{ role: 'system', content: system },

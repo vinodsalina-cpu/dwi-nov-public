@@ -222,7 +222,7 @@
     "compile": "tsc -p ./",
     "watch": "tsc --watch -p ./",
     "test": "pnpm run compile && vscode-test",
-    "test:review": "pnpm run compile && node --test test/edit-contract.cjs test/rewrite-contract.cjs test/context-sources.cjs test/step-three.cjs && node test/request-review.cjs",
+    "test:review": "pnpm run compile && node --test test/edit-contract.cjs test/formal-rewrite.cjs test/rewrite-contract.cjs test/context-sources.cjs test/step-three.cjs && node test/request-review.cjs",
     "test:contract": "pnpm run compile && node --test test/edit-contract.cjs",
     "test:project-context": "pnpm run compile && node --test test/project-context-core.cjs test/project-context-file-store.cjs test/review-checkpoint.cjs",
     "test:modernbert": "pnpm run compile && node prototypes/modernbert/test-runner.cjs",

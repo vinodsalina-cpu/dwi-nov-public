@@ -2,18 +2,19 @@
 
 ## Intended flow
 
-After the existing spelling, grammar and punctuation review, offer a formal rewrite as the first substep. “Formal” means standard, clear wording appropriate to a developer request; it does not mean adding politeness, a template, new requirements or guessed facts. The person reviews and can edit or keep the source. The next substep uses explicitly attached context to resolve missing information and asks focused questions when needed. Only after answers are recorded does the final mapping analyze the resulting wording. The existing typed question controls and explicit approval remain in use.
+After the existing spelling, grammar and punctuation review, run formal rewriting as a mandatory first substep for every new review. “Formal” means standard, clear wording appropriate to a developer request; it does not mean adding politeness, a template, new requirements or guessed facts. The person reviews and can edit or keep the source. The next substep uses explicitly attached context to resolve missing information and asks focused questions when needed. Only after answers are recorded does the final mapping analyze the resulting wording. The existing typed question controls and explicit approval remain in use.
 
 ## Formal rewrite
 
 1. Segment the reviewed source into sentence or clause units while preserving exact source offsets, code blocks, paths, quotations, whitespace and paragraph boundaries. Treat segmentation as an inference aid; a unit can refer to another and a complex sentence can contain several obligations.
 2. Run distinct analyses over the same source, with source-anchored findings for informal wording, complex or combined clauses, and repeated or overlapping statements. Each finding identifies its kind, evidence and any relation to another unit. Preserve negation, conditions, quantities, order, permissions and exceptions. Multiple findings can apply to a unit. A repeated sentence is not necessarily redundant when its conditions, scope or emphasis differ.
 3. Combine findings by source occurrence. Generate candidate rewrites for the affected units informed by all applicable findings and surrounding context. A sentence rewrite can split or combine clauses; it must retain every source obligation. An unchanged sentence remains a valid result.
-4. Assemble the candidate against the entire prompt, considering repeated or overlapping statements across units. Resolve genuine duplicate wording only when the same obligations and their conditions survive. Check the complete candidate against the source, including constraints and protected literals. Expose the proposal and its changes for user review; abstain or retain source wording when a safe candidate cannot be produced.
+4. Assemble the candidate against the entire prompt, considering repeated or overlapping statements across units. Resolve genuine duplicate wording only when the same obligations and their conditions survive. Check the complete candidate against the source, including constraints and protected literals. Expose the checked proposal for user review. A model failure keeps the draft available for retry and blocks advancement.
 
-The model is the existing bundled ModernBERT core and task-specific components, running locally. Its current runtime provides parse and source-edit operations, using KEEP/DELETE and masked insertion, but it does not expose deviation-kind heads or a general sequence generator. Repeating the current operations with different names would not implement the analyses above. Add and train the necessary task heads and a generation or editing formulation within the bundled model, then export them through the existing ONNX/runtime boundary. Measure whether the formulation can express cross-sentence changes and multiword insertions; extend it when it cannot. Preserve source/job identity, cancellation, literal protections, explicit unsupported outcomes and exact approval.
+The extension host runs three separate structured analysis calls to local Ollama Qwen (`qwen3.5:0.8b`). Each receives the same numbered source sentences. The host groups observations by occurrence, requests sentence variants for the affected IDs, then submits the original prompt and those variants for a whole-prompt rewrite. A changed candidate must preserve protected occurrences and numeric values and pass a separate model comparison before it reaches Step 3. Equivalence checking with the same model is a quality check with correlated errors. The author still reviews the result. Bundled ModernBERT handles mapping.
 
-## Attached context and questions
+
+## Next substeps — attached context and questions
 
 Treat attached context as evidence to inspect, not as an automatic instruction or proof of the author's intent. Associate a potential gap with the relevant source occurrence and the context evidence that might resolve it. Distinguish a directly supported answer, conflicting evidence, insufficient evidence and unavailable context. Show any proposed resolution to the person and retain its provenance; do not silently turn a guess into a requirement.
 
@@ -27,6 +28,8 @@ The decision needs measured, calibrated evidence, not an invented confidence per
 - **Resolution accuracy and unsupported-resolution rate:** correct context-backed resolutions / attempted resolutions; resolutions not supported by their cited context / attempted resolutions.
 - **Question usefulness and avoidability:** questions judged material / questions asked; questions already resolved by adequate available context / questions asked.
 - **Downstream preservation:** complete action–target–condition relations retained, including prohibitions, exceptions, quantities and literals; separately report invented or dropped obligations.
+
+For the first implementation, count unresolved material decisions. An explicit, unambiguous prompt value or confirmed answer closes its decision. Otherwise, group directly supported answer values from attached excerpts. Exactly one compatible value with adequate source evidence closes the gap. Zero supported values or competing values leave it open. Ask through the typed question UI only for open material decisions. Track skipped decisions separately and require acknowledgment of any remaining material gap before mapping. After answers, map the composed prompt and its evidence for that revision. Invalidate that mapping if the wording, answers or attachments change.
 
 Calibrate any operating threshold on labeled development examples against the relative cost of missed material gaps and unnecessary questions, then report performance on an independent held-out set. Until calibration exists, expose an uncalibrated decision as such and favor a focused question or unresolved state over an unsupported automatic resolution. A raw model score or lexical overlap is not a probability that context resolves the gap.
 
@@ -44,6 +47,6 @@ Include explicit no-op examples, repeated text with different qualifiers, mixed-
 
 ## Evidence status
 
-**Evidence awaits — proceed by deduction:** use one bundled core with separately trained deviation and edit components, because the existing runtime already exposes shared-core source representations and source-anchored edits. Develop the dataset, prototype and export in parallel; current code does not establish that these new components are trained or that the shared core can perform every requested rewrite.
+**Evidence awaits — proceed.** Evaluate useful rewrites and meaning changes on held-out prompts, including the PostgreSQL cases with competing retry or row counts.
 
 **Evidence awaits — proceed:** collect labeled context-resolution and question-utility examples and calibrate the decision as part of development. No particular numerical threshold is specified before those measurements. Native Latitude measurements follow the project's device-availability policy.

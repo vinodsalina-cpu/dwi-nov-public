@@ -573,14 +573,14 @@
 			rewriteText.readOnly = rewrite.confirmed !== undefined;
 		}
 		$('review').hidden = pageStep > 2;
-		$('review').title = pageStep === 2 ? 'Continue with reviewed wording' : 'Review suggested edits';
+		$('review').title = pageStep === 2 ? 'Rewrite reviewed wording to formal prose' : 'Review suggested edits';
 		$('check-mapping').hidden = pageStep !== 3 || phase !== 'proposal' ||
 			(snapshot.clarificationEnabled && !snapshot.clarification?.mapping);
 		$('mapping-back').hidden = pageStep !== 4;
 		$('retry-mapping').hidden = pageStep !== 4 || mapping?.status !== 'failed';
 		$('retry').hidden = pageStep === 2 || (editingInput() ? inputCheck?.entryStatus !== 'failed' :
 			batch?.status !== 'failed' && snapshot.entryStatus !== 'failed');
-		const statuses = { 'checking-harper': 'Checking text…', rewriting: 'Rewriting…' };
+		const statuses = { 'checking-harper': 'Checking text…', rewriting: 'Rewriting to formal prose…' };
 		const notice = snapshot.notice === 'Wording confirmed.' ? '' : snapshot.notice;
 		$('notice').textContent = editingInput() ? inputCheck?.notice ?? '' : revisitingInput() ? '' :
 			notice || (batch?.status === 'checking' && !batch.expanded ? 'Checking text…' : statuses[phase]) || '';

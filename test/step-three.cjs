@@ -7,6 +7,8 @@ const {readPromptMapping, mapWithModernBert} = require('../out/core/prompt-mappi
 const {sourceRef} = require('../out/core/edit-contract');
 const {ReviewWorkflow} = require('../out/core/review-workflow');
 
+const unchanged = async request => ({schemaVersion:1, jobId:request.jobId, source:sourceRef(request.source), kind:'unchanged'});
+
 function parsed(wording, id, unresolved = [], actionable = true) {
 	const action = wording.split(/\s+/u)[0];
 	return readPromptMapping({root_intent: actionable ? 'OTHER' : 'UNKNOWN', task_intents: actionable ? ['OTHER'] : [],
@@ -28,7 +30,7 @@ async function until(read, description) {
 
 function harness(t, map, checkpoint, wording = 'Update the export settings for the current project.') {
 	const flow = new ReviewWorkflow({harper: async source => ({...source, findings: []}),
-		rewrite() { throw new Error('reviewed wording should be used directly'); }, stepThree: {map}});
+		rewrite: unchanged, stepThree: {map}});
 	t.after(() => flow.cancel());
 	function send(type, fields = {}) {
 		const {version, revision} = flow.snapshot;
@@ -71,7 +73,7 @@ test('Continue retains the Step 3 proposal from the clean Next shortcut', async 
 	const text = 'Please review the parser documentation today.';
 	const flow = new ReviewWorkflow({
 		harper: async source => ({...source, findings: []}),
-		rewrite() { throw new Error('clean input should not require a rewrite worker'); },
+		rewrite: unchanged,
 		stepThree: {map: async (wording, _, id) => parsed(wording, id)}
 	});
 	t.after(() => flow.cancel());
@@ -247,7 +249,7 @@ test('wording advice for dont and DONT still reaches editable mapping and clarif
 		const flow = new ReviewWorkflow({
 			harper: async draft => ({...draft, findings: [{start: 7, end: 7 + shorthand.length,
 				kind: 'Spelling', message: 'Check this word.', suggestions: []}]}),
-			rewrite() { throw new Error('Keep the reviewed wording'); },
+			rewrite: unchanged,
 			stepThree: {map: async (wording, _, id) => parsed(wording, id,
 				wording.includes('\n\n') ? [] : ['What does this reference refer to?'])},
 		});

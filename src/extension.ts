@@ -34,7 +34,7 @@ export function activate(context: vscode.ExtensionContext) {
 	const mapPrompt: NonNullable<ReviewServices['mapPrompt']> = (wording, signal, id) =>
 		runModel(signal, () => mapWithModernBert(worker, wording, signal, id));
 	return activateReview(context, {...localServices,
-		rewrite: (request, signal) => runModel(signal, () => worker.rewrite(request, signal)), mapPrompt, stepThree: {map: mapPrompt}},
+		mapPrompt, stepThree: {map: mapPrompt}},
 		{headless: false, projectContext: true});
 }
 

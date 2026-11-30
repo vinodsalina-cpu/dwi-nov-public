@@ -6,7 +6,8 @@ import { hasPlausibleWording, isWordReplacement, meetsDraftMinimums, originalSpa
 	repeatedReplacementWords, replacementCaseMismatch, textIssues, type TextIssue } from './text-review';
 import { combinePreview } from './draft-preview';
 import { createHarperReviewer, type HarperReview } from './harper-review';
-import { QwenRewriteError, rewriteWithQwen } from './qwen-rewrite';
+import { rewriteFormal } from './formal-rewrite';
+import { QwenRewriteError } from './qwen-rewrite';
 import { mapPrompt, readPromptMapping, taskLabel, taskLabels, type PromptMapping } from './prompt-mapping';
 import { RequestReview, type DraftSnapshot, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
 import { applyEditResult, createEditRequest, createSourceSnapshot, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceSnapshot } from './edit-contract';
@@ -35,7 +36,7 @@ export const localServices: ReviewServices = {
 			await reviewer.dispose();
 		}
 	},
-	rewrite: rewriteWithQwen,
+	rewrite: rewriteFormal,
 };
 
 type Checked = HarperReview & { groups: ReturnType<typeof combinePreview> };
@@ -728,7 +729,7 @@ export class ReviewWorkflow {
 						this.draft.inTextReview = true;
 						this.batch = { status: 'ready', issues };
 						if (mode === 'submit' && !issues.length && this.stage.phase === 'ready') {
-							this.startRewrite(this.stage, draft, [], true);
+							this.startRewrite(this.stage, draft);
 							return;
 						}
 					}
@@ -954,15 +955,14 @@ export class ReviewWorkflow {
 		return this.commit(notice);
 	}
 
-	private async runEffect(job: ActiveJob, draft: HarperHandoff, useReviewed = false) {
+	private async runEffect(job: ActiveJob, draft: HarperHandoff) {
 		try {
 			if (job.phase === 'checking-harper') {
 				const review = await this.check(draft);
 				if (this.stage !== job) return;
 				this.stage = { phase: 'harper-reviewed', harper: this.checked(review) };
 			} else {
-				const response = useReviewed ? {schemaVersion: 1, jobId: job.request.jobId, source: sourceRef(job.request.source), kind: 'unchanged'} :
-					await this.services.rewrite(job.request, job.controller.signal);
+				const response = await this.services.rewrite(job.request, job.controller.signal);
 				if (this.stage !== job) return; // A late result cannot complete a retry at the same revision.
 				job.controller.signal.throwIfAborted();
 				const applied = applyEditResult(job.request, response);
@@ -1038,14 +1038,14 @@ export class ReviewWorkflow {
 		return accepted;
 	}
 
-	private startRewrite(base: Ready, handoff: HarperHandoff, changes: readonly TextChange[] = [], useReviewed = false, previous?: ProposedStage): CommandResult {
+	private startRewrite(base: Ready, handoff: HarperHandoff, changes: readonly TextChange[] = [], previous?: ProposedStage): CommandResult {
 		this.cancelClarification();
 		const candidate = new RequestReview('');
 		candidate.resume({ current: this.draft.timeline().current, past: [], future: [] });
 		candidate.edit(handoff.text, changes);
 		const request = createRewriteRequest(handoff, `${this.sourceId}:${this.activeBranch}`, stepId());
 		return this.startEffect({ phase: 'rewriting', base: { ...base, rewriteOutcome: undefined },
-			previous, controller: new AbortController(), request, reviewBase: { current: candidate.timeline().current, past: [], future: [] } }, handoff, useReviewed);
+			previous, controller: new AbortController(), request, reviewBase: { current: candidate.timeline().current, past: [], future: [] } }, handoff);
 	}
 
 	dispatch(message: unknown): CommandResult {
@@ -1159,7 +1159,7 @@ export class ReviewWorkflow {
 				if (stage.phase !== 'proposal' || stage.rewrite.id !== message.proposalId || stage.rewrite.review.status === 'checking') return blocked;
 				if (typeof message.wording !== 'string' || !message.wording.trim()) return invalid;
 				return this.startRewrite(stage.base, {text: message.wording, revision: draft.revision},
-					[changedSpan(draft.text, message.wording)], false, stage);
+					[changedSpan(draft.text, message.wording)], stage);
 			}
 			case 'check-mapping': {
 				if (!index(message.proposalId) || typeof message.wording !== 'string' || !message.wording.trim()) return invalid;
@@ -1254,11 +1254,11 @@ export class ReviewWorkflow {
 				if (!this.batch && message.type === 'use-reviewed-wording') {
 					if (stage.phase !== 'ready' && stage.phase !== 'harper-reviewed') return blocked;
 					const handoff = draft.advance();
-					return handoff ? this.startRewrite(stage, handoff, [], true) : blocked;
+					return handoff ? this.startRewrite(stage, handoff) : blocked;
 				}
 				if (!this.batch || !this.canNext() || stage.phase !== 'ready') return blocked;
 				const { text, changes } = projectText(draft.text, this.batch.issues);
-				return this.startRewrite(stage, { text, revision: draft.revision }, changes, message.type === 'use-reviewed-wording');
+				return this.startRewrite(stage, { text, revision: draft.revision }, changes);
 			}
 			case 'next':
 				if (!this.canNext()) return blocked;
@@ -1396,11 +1396,10 @@ export class ReviewWorkflow {
 			[{ rangeOffset: start, rangeLength: end - start, text }], repeatedWords);
 	}
 
-	private startEffect(job: ActiveJob, handoff: HarperHandoff, useReviewed = false): CommandResult {
+	private startEffect(job: ActiveJob, handoff: HarperHandoff): CommandResult {
 		this.stage = job;
-		// Keeping reviewed wording creates a proposal synchronously, with no model job to show.
-		if (!useReviewed) this.commit();
-		if (this.stage === job) void this.runEffect(job, handoff, useReviewed);
+		this.commit();
+		if (this.stage === job) void this.runEffect(job, handoff);
 		return accepted;
 	}
 }

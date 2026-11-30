@@ -5,7 +5,7 @@ const Module = require('node:module');
 const vm = require('node:vm');
 const { setTimeout: delay } = require('node:timers/promises');
 const { parseHTML } = require('linkedom');
-const { replaceAll } = require('./helpers/model-result.cjs');
+const { envelope, replaceAll } = require('./helpers/model-result.cjs');
 
 function activateExtension(clarifications = false) {
 	let provider, editorModule, contextMenuModule, tree, changed, clipboard;
@@ -61,7 +61,8 @@ function activateExtension(clarifications = false) {
 			actions: [wording], scope: [], constraints: [], evidence: [wording], unresolved: parse.questions ?? [], needs_context: !!parse.questions?.length}, wording, id, 'parser');
 	};
 	const worker = extension.activateReview({ extensionUri: {fsPath:path.resolve(__dirname, '..')}, globalStorageUri:{fsPath:storage}, subscriptions },
-		{...require('../out/core/review-workflow').localServices, mapPrompt, ...(clarifications && {stepThree:{map:mapPrompt}})});
+		{...require('../out/core/review-workflow').localServices,
+			rewrite: async request => parse.rewrite?.(request) ?? {...envelope(request), kind:'unchanged'}, mapPrompt, ...(clarifications && {stepThree:{map:mapPrompt}})});
 	return { provider, worker, tree, parse, config, contexts, commands, storage, search, get clipboard() {return clipboard;},
 		async dispose() { for (const item of subscriptions) item.dispose(); await extension.deactivate(); fs.rmSync(storage,{recursive:true,force:true}); } };
 }
@@ -238,14 +239,15 @@ module.exports = async function verifySidebar() {
 	const edited = '  Human confirmed wording.\n';
 	let projected;
 	let modelWording = 'Suggested wording.';
-	const originalFetch = global.fetch;
-	let rewrites = 0;
-	global.fetch = async (url, options) => {
-		if (String(url) !== 'http://127.0.0.1:11434/api/chat') return originalFetch(url, options);
+	const formalInputs = [];
+	let rewriteNext = false, rewrites = 0;
+	extension.parse.rewrite = request => {
+		formalInputs.push(request.source.text);
+		if (!rewriteNext) return {...envelope(request), kind:'unchanged'};
+		rewriteNext = false;
 		rewrites++;
-		const request = JSON.parse(JSON.parse(options.body).messages.at(-1).content);
 		assert.equal(request.source.text, projected);
-		return Response.json({ done: true, done_reason: 'stop', message: { content: JSON.stringify(replaceAll(request, modelWording)) } });
+		return replaceAll(request, modelWording);
 	};
 	try {
 		await ensure(() => panel.snapshot?.phase === 'draft', 'initial sync');
@@ -378,6 +380,7 @@ module.exports = async function verifySidebar() {
 		await ensure(() => panel.snapshot.rewrite?.review.status === 'ready', 'one Next opens Step 3 with the reviewed wording');
 		assert.equal(panel.el('step-3').getAttribute('aria-current'), 'step');
 		assert.equal(panel.snapshot.rewrite.proposed, 'I do it my way.');
+		assert.deepEqual(formalInputs, ['I do it my way.']);
 		click('step-2');
 		assert.equal(panel.el('step-2').getAttribute('aria-current'), 'step');
 		assert.equal(panel.el('source').textContent, 'I do it my way.');
@@ -710,6 +713,8 @@ module.exports = async function verifySidebar() {
 		projected = require('../out/core/text-review').projectText(source, panel.snapshot.batch.issues).text;
 		assert.match(projected, /spelling/);
 		click('review'); await ensure(() => panel.snapshot.rewrite?.review.status === 'ready', 'reviewed wording in Step 3');
+		assert.equal(formalInputs.at(-1), projected);
+		rewriteNext = true;
 		panel.el('rewrite-input').click();
 		panel.outgoing.push(structuredClone(panel.outgoing[0]));
 		await ensure(() => panel.snapshot.phase === 'proposal' && panel.snapshot.rewrite.proposed === modelWording && panel.snapshot.rewrite.review.status === 'ready', 'checked inline rewrite');
@@ -864,7 +869,9 @@ module.exports = async function verifySidebar() {
 			click('review'); await ensure(() => panel.snapshot.batch?.status === 'ready', 'reviewed approval source');
 			projected = require('../out/core/text-review').projectText(panel.snapshot.text, panel.snapshot.batch.issues).text;
 			click('review'); await ensure(() => panel.snapshot.rewrite?.review.status === 'ready', 'reviewed wording in Step 3');
-			panel.el('rewrite-input').click(); await ensure(() => panel.snapshot.rewrite?.proposed === modelWording && panel.snapshot.rewrite.review.status === 'ready', 'checked exact proposal');
+			assert.equal(formalInputs.at(-1), projected);
+		rewriteNext = true;
+		panel.el('rewrite-input').click(); await ensure(() => panel.snapshot.rewrite?.proposed === modelWording && panel.snapshot.rewrite.review.status === 'ready', 'checked exact proposal');
 			assert.equal(worker.readWorkerInput(panel.snapshot.version), undefined);
 			if (undoEdit) {
 				panel.el('rewrite-text').value = 'Temporary human wording.'; panel.fire('rewrite-text', 'input');
@@ -880,7 +887,6 @@ module.exports = async function verifySidebar() {
 		assert.ok(observed.length > 0 && observed.every((value, i) => !i || value > observed[i - 1]));
 		console.log('PASS sidebar settings tree, compressed step logs, single-editor steps, draft restoration, concurrent edits and undo/redo');
 	} finally {
-		global.fetch = originalFetch;
 		panel.dispose();
 		unsubscribe();
 		await extension.dispose();

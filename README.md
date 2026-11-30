@@ -43,7 +43,7 @@ Stage the target Git worktree with the shared runner helper as described in [AGE
 3. Step **3** shows the model’s wording in the editor. You can edit it there. Click any reached number to revisit that step, including the original input or the marked-up suggestions.
 4. To start a different version, edit step **1** and select **Next**. **Archive and continue** keeps the earlier draft and all its completed steps in History. **Keep editing** leaves the current draft active.
 
-Rewrite uses the local Ollama model `qwen3.5:0.8b` at `http://127.0.0.1:11434` on the extension host. Start Ollama before requesting a rewrite. If the model is missing, install it with `ollama pull qwen3.5:0.8b`.
+Rewrite uses the local Ollama model `qwen3.5:0.8b` at `http://127.0.0.1:11434` on the extension host. The formal rewrite is required after spelling and grammar review, including for already-clean prompts. Start Ollama on the extension host before continuing to Step 3. If the model is missing, install it with `ollama pull qwen3.5:0.8b`.
 
 The extension host holds the sidebar draft and approvals in memory. Term approvals are case-sensitive and scoped to the current request. Occurrence approvals follow unambiguous edits outside the approved word.
 
