@@ -153,6 +153,20 @@ export function createEditRequest(source: SourceSnapshot, jobId: string): EditRe
 	requests.add(request);
 	return request;
 }
+/** Recreate the parent process's request after IPC strips its in-process identity. */
+export function restoreEditRequest({schemaVersion, jobId, source}: EditRequest): EditRequest {
+	if (schemaVersion !== 1) fail('invalid-shape', 'schemaVersion', 'Unsupported edit request version.');
+	const offsets = new Map(source.boundaries.map(({id, offset}) => [id, offset]));
+	const restored = createSourceSnapshot({
+		id: source.id, revision: source.revision, text: source.text,
+		allowedOffsets: source.boundaries.map(({offset}) => offset),
+		protectedLiterals: source.protectedLiterals.map(({id, kind, range}) => ({
+			id, kind, start: offsets.get(range.start) ?? -1, end: offsets.get(range.end) ?? -1,
+		})),
+	});
+	if (restored.digest !== source.digest) fail('stale-source', 'source.digest', 'The serialized source snapshot changed.');
+	return createEditRequest(restored, jobId);
+}
 function matchSource(source: SourceSnapshot, input: unknown, path: string): SourceRef {
 	const ref = object(input, ['id', 'revision', 'digest'], path);
 	if (ref.id !== source.id || ref.revision !== source.revision || ref.digest !== source.digest) {
