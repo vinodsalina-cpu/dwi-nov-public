@@ -33,6 +33,14 @@ For the first implementation, count unresolved material decisions. An explicit, 
 
 Calibrate any operating threshold on labeled development examples against the relative cost of missed material gaps and unnecessary questions, then report performance on an independent held-out set. Until calibration exists, expose an uncalibrated decision as such and favor a focused question or unresolved state over an unsupported automatic resolution. A raw model score or lexical overlap is not a probability that context resolves the gap.
 
+## Shared and separate analysis comparison
+
+Keep the exact source as a selectable original variant. For the experiment, retain the original, the shared-pass candidate and the separate-pass candidate for each input. Record an unchanged result or a failed attempt explicitly.
+
+The separate-pass design reads the entire prompt for each deviation kind and combines the findings by occurrence. The shared-pass candidate reads the entire prompt once and can assign several findings to a clause. Both then rewrite affected clauses, assemble the prompt and check consequential changes against the original. Those later operations still count toward elapsed time.
+
+Compare both on the same model, CPU, inputs and downstream checks. Present variants to a reviewer without revealing the method. Record clarity against the original, preservation of each named obligation, readiness for review and wall-clock time from submission to a reviewable result. Report failed attempts and cold and warm runs separately. The measured v13 KEEP baseline provides a third point of reference. The current Qwen formal rewrite uses a different backend from v13, so a comparison across those backends measures the complete systems and cannot isolate the effect of pass count.
+
 ## Starting examples for evaluation
 
 | Source and context | Intended behavior |
