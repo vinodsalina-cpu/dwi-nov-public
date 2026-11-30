@@ -6,13 +6,10 @@ After the existing spelling, grammar and punctuation review, run formal rewritin
 
 ## Formal rewrite
 
-1. Segment the reviewed source into sentence or clause units while preserving exact source offsets, code blocks, paths, quotations, whitespace and paragraph boundaries. Treat segmentation as an inference aid; a unit can refer to another and a complex sentence can contain several obligations.
-2. Run distinct analyses over the same source, with source-anchored findings for informal wording, complex or combined clauses, and repeated or overlapping statements. Each finding identifies its kind, evidence and any relation to another unit. Preserve negation, conditions, quantities, order, permissions and exceptions. Multiple findings can apply to a unit. A repeated sentence is not necessarily redundant when its conditions, scope or emphasis differ.
-3. Combine findings by source occurrence. Generate candidate rewrites for the affected units informed by all applicable findings and surrounding context. A sentence rewrite can split or combine clauses; it must retain every source obligation. An unchanged sentence remains a valid result.
-4. Assemble the candidate against the entire prompt, considering repeated or overlapping statements across units. Resolve genuine duplicate wording only when the same obligations and their conditions survive. Check the complete candidate against the source, including constraints and protected literals. Preserve the original alongside the editable candidate. When a passage is uncertain, carry its original wording forward and offer independent improvements elsewhere. The user can approve the candidate or keep the original. A failed model call keeps the draft available for retry and blocks advancement.
-
-The extension host runs three separate structured analysis calls to local Ollama Qwen (`qwen3.5:0.8b`). Each receives the same numbered source sentences. The host groups observations by occurrence, requests sentence variants for the affected IDs, then submits the original prompt and those variants for a whole-prompt rewrite. A changed candidate must preserve protected occurrences and numeric values and pass a separate model comparison before it reaches Step 3. Equivalence checking with the same model is a quality check with correlated errors. The author still reviews the result. Bundled ModernBERT handles mapping.
-
+1. Segment the reviewed text at sentence boundaries and retain the separators and protected literals.
+2. Send one sentence at a time to local Ollama Qwen (`qwen3.5:0.8b`). Correct grammar, capitalization and punctuation, and split complex or run-on sentences while preserving meaning and voice. Each call sees only its own sentence. Keep the original sentence if its edit changes a protected literal, quantity or optional qualifier.
+3. Join the edits in source order. A separate coherence pass identifies complete sentences whose removal leaves the same meaning and readable prose. The host applies removals to the edited text and retains distinct conditions, scopes and alternatives.
+4. Check the result against the original, including quantities and protected literals. The author can review the candidate or keep the original. A failed model call keeps the draft available for retry.
 
 ## Next substeps — attached context and questions
 
@@ -37,7 +34,7 @@ Calibrate any operating threshold on labeled development examples against the re
 
 Keep the exact source as a selectable original variant. For the experiment, retain the original, the shared-pass candidate and the separate-pass candidate for each input. Record an unchanged result or a failed attempt explicitly.
 
-The separate-pass design reads the entire prompt for each deviation kind and combines the findings by occurrence. The shared-pass candidate reads the entire prompt once and can assign several findings to a clause. Both then rewrite affected clauses, assemble the prompt and check consequential changes against the original. Those later operations still count toward elapsed time.
+The earlier analysis prototype reads the entire prompt for each deviation kind and combines the findings by occurrence. Its shared-pass alternative reads the entire prompt once and can assign several findings to a clause. Both then rewrite affected clauses, assemble the prompt and check consequential changes against the original. Those later operations still count toward elapsed time.
 
 Compare both on the same model, CPU, inputs and downstream checks. Present variants to a reviewer without revealing the method. Record clarity against the original, preservation of each named obligation, readiness for review and wall-clock time from submission to a reviewable result. Report failed attempts and cold and warm runs separately. The measured v13 KEEP baseline provides a third point of reference. The current Qwen formal rewrite uses a different backend from v13, so a comparison across those backends measures the complete systems and cannot isolate the effect of pass count.
 

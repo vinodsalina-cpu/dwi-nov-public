@@ -14,56 +14,68 @@ function scripted(replies, calls = []) {
 	};
 }
 
-test('observations accumulate by occurrence before sentence rewriting and whole-prompt deduplication', async () => {
-	const source = request('Hey, fetch around 50k rows and retry once if PostgreSQL disconnects. Retry once if PostgreSQL disconnects. Write to `export.sql`.');
+test('copyedits each sentence in isolation before deduplicating the edited prose', async () => {
+	const source = request('Hey, fetch around 50k rows and retry once if PostgreSQL disconnects. retry once if PostgreSQL disconnects. Write to `export.sql`.');
 	const calls = [];
 	const expected = 'Fetch around 50k rows. Retry once if PostgreSQL disconnects. Write to `export.sql`.';
 	const replies = [
-		{findings:[{id:1,note:'informal greeting'}]}, {findings:[{id:1,note:'two actions'}]},
-		{findings:[{id:1,note:'retry clause repeated in 2'},{id:2,note:'duplicates retry clause of 1'}]},
-		{variants:[{id:1,wording:'Fetch around 50k rows. Retry once if PostgreSQL disconnects.'},
-			{id:2,wording:'Retry once if PostgreSQL disconnects.'}]},
-		{prompt:expected.replace('`export.sql`','DWI_LITERAL_0_END')}, {equivalent:true},
+		{text:'Fetch around 50k rows. Retry once if PostgreSQL disconnects.'},
+		{text:'Retry once if PostgreSQL disconnects.'},
+		{text:'Write to DWI_LITERAL_0_END.'},
+		{duplicates:[]}, {equivalent:true},
 	];
 	const result = await rewriteFormal(source, signal, scripted(replies, calls));
-	assert.deepEqual(calls.slice(0,3).map(c => c.input), Array(3).fill(calls[0].input));
-	assert.equal(calls[3].input.sentences[0].findings.length, 3);
-	assert.equal(calls[4].input.variants.length, 2);
+	assert.deepEqual(calls.slice(0,3).map(c => c.input), [
+		{sentence:'Hey, fetch around 50k rows and retry once if PostgreSQL disconnects.'},
+		{sentence:'retry once if PostgreSQL disconnects.'},
+		{sentence:'Write to DWI_LITERAL_0_END.'},
+	]);
+	assert.equal(calls[3].input.sentences.length, 4);
+	assert.equal(calls[4].input.original, source.source.text.replace('`export.sql`','DWI_LITERAL_0_END'));
 	assert.equal(applyEditResult(source,result).value.text, expected);
 	assert.equal(replies.length,0);
 });
 
-test('clean input still receives three checks and whole-prompt review', async () => {
-	const source = request('Retry the PostgreSQL connection once.');
-	const result = await rewriteFormal(source, signal, scripted([{findings:[]},{findings:[]},{findings:[]},{prompt:source.source.text}]));
+test('keeps original spacing for unchanged copyediting', async () => {
+	const source = request('Retry the PostgreSQL connection once.  \n');
+	const result = await rewriteFormal(source,signal,scripted([{text:'Retry the PostgreSQL connection once.'}]));
 	assert.equal(result.kind,'unchanged');
 });
 
-test('incomplete findings, missing variants, changed values or meaning, and lost literals stop review', async () => {
-	const source = request('Read around 50k rows from `export.sql` after approval.');
-	const clean = [{findings:[]},{findings:[]},{findings:[]}];
-	for (const replies of [
-		[{findings:[{id:19,note:'unknown sentence'}]}],
-		[{findings:[{id:1,note:'indirect wording'}]}, ...clean.slice(1), {variants:[]}],
-		[...clean,{prompt:'Read 50k rows from DWI_LITERAL_0_END after approval.'}],
-		[...clean,{prompt:'Read 10k rows from DWI_LITERAL_0_END after approval.'}],
-		[...clean,{prompt:'Read around 50k rows after approval.'}],
-		[...clean,{prompt:'Read around 50k rows from DWI_LITERAL_0_END before approval.'},{equivalent:false}],
-	]) await assert.rejects(rewriteFormal(source,signal,scripted(replies)), /Formal rewrite stopped/);
+test('keeps local source wording if the model changes a quantity, literal or optional preference', async () => {
+	const source = request('Read around 50k rows from `export.sql` if possible.');
+	for (const text of [
+		'Read 50k rows from DWI_LITERAL_0_END if possible.',
+		'Read around 10k rows from DWI_LITERAL_0_END if possible.',
+		'Read around 50k rows if possible.',
+		'Read around 50k rows from DWI_LITERAL_0_END.',
+	]) {
+		const result = await rewriteFormal(source,signal,scripted([{text}]));
+		assert.equal(result.kind,'unchanged');
+	}
 });
 
-test('lowercase sentence starts in plain prose receive separate occurrence IDs', async () => {
-	const source = request('retry once. retry once. use async if possible.');
-	const calls = [];
-	await rewriteFormal(source,signal,scripted([{findings:[]},{findings:[]},{findings:[]},{prompt:source.source.text}], calls));
-	assert.deepEqual(calls[0].input.sentences.map(s => s.text), ['retry once.', 'retry once.', 'use async if possible.']);
+test('keeps differing retry and preference clauses when a duplicate finding would collapse them', async () => {
+	const units = ['Retry once if disconnected.', 'Retry twice if disconnected.', 'Use async if possible.', 'Use async.'];
+	const source = request(units.join(' '));
+	const result = await rewriteFormal(source, signal, scripted([
+		...units.map(text => ({text})), {duplicates:[{remove:1,keep:0},{remove:3,keep:2}]},
+	]));
+	assert.equal(result.kind,'unchanged');
+});
+
+test('rejects semantic changes flagged by the comparison', async () => {
+	const source = request('Read around 50k rows after approval.');
+	await assert.rejects(rewriteFormal(source,signal,scripted([
+		{text:'Read around 50k rows before approval.'}, {equivalent:false},
+	])), /meaning-preservation/);
 });
 
 test('cancellation between passes stops the run', async () => {
 	const controller = new AbortController();
 	let calls = 0;
 	await assert.rejects(rewriteFormal(request('Write the report after approval.'),controller.signal, async () => {
-		calls++; controller.abort(); return '{"findings":[]}';
+		calls++; controller.abort(); return '{"text":"Write the report after approval."}';
 	}),{name:'AbortError'});
 	assert.equal(calls,1);
 });
