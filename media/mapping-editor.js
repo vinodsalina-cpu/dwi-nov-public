@@ -24,6 +24,14 @@ function createMappingEditor(api) {
 			$('answer-next').disabled = submitting || !value.trim();
 		} else if (preview) {
 			$('original').textContent = preview.message ?? preview.text ?? '';
+			const choices = $('conflict-choices');
+			choices.hidden = !preview.choices?.length;
+			choices.replaceChildren(...(preview.choices ?? []).map(({heading, excerpt}, choice) =>
+				button((excerpt ? 'Use “' + excerpt + '”' : 'Remove text') + ' from ' + heading, () => {
+					if (dirty() || saving) return;
+					api.postMessage({type:'resolve-prompt-conflict', choice, version:source.version, revision:source.revision,
+						proposalId:source.proposalId, frameId:source.mappingId, editVersion:source.mapping.editVersion});
+				})));
 			const list = $('answered'); list.replaceChildren();
 			for (const item of source.mapping.answers ?? []) {
 				const question = preview.questions.find(q => q.id === item.questionId);
@@ -60,6 +68,7 @@ function createMappingEditor(api) {
 	function controls() {
 		const changed = !!dirty();
 		$('copy-prompt').disabled = changed || saving;
+		for (const choice of $('conflict-choices').children) choice.disabled = changed || saving;
 		$('save').disabled = saving || !changed; $('discard').hidden = !changed; $('discard').disabled = saving;
 		$('state').textContent = saving ? 'Saving…' : changed ? 'Unsaved changes' : source?.mapping?.editVersion ? 'Saved' : '';
 	}

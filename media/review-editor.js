@@ -69,7 +69,7 @@
 	});
 	let previewRequested = pageStep === 4;
 	const updateMapping = createMappingEditor({postMessage(message) {
-		if (message.type === 'save-mapping' || message.type === 'answer-question') send(message.type, message);
+		if (['save-mapping','answer-question','resolve-prompt-conflict'].includes(message.type)) send(message.type, message);
 		else vscode.postMessage(message);
 	}});
 	const clarification = createClarificationView({
@@ -710,7 +710,10 @@
 		}
 		updateMapping({...snapshot, summary:snapshot.sections,
 			proposalId:snapshot.rewrite?.id, wording:snapshot.rewrite?.checkedWording,
-			result:action && ['save-mapping','answer-question'].includes(action.type) ? data : undefined});
+			result:action && ['save-mapping','answer-question','resolve-prompt-conflict'].includes(action.type) ? data : undefined});
+		if (action?.type === 'resolve-prompt-conflict' && data.status === 'accepted' && pageStep === 4) {
+			($('conflict-choices').firstElementChild ?? $('copy-prompt')).focus();
+		}
 		if (recoveredDraft !== undefined) {
 			editor.value = recoveredDraft;
 			recoveredDraft = undefined;

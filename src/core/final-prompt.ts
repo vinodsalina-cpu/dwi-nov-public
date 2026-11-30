@@ -16,8 +16,8 @@ function foldRepeatedRequest(wording: string) {
 }
 
 type SourceEdit = {start: number; end: number; text: string};
-type ReviewedEdit = SourceEdit & {heading: string};
-type ConflictSide = {heading: string; excerpt: string};
+type ReviewedEdit = SourceEdit & {heading: string; field: keyof ReviewFields; row: number; original: string; rowStart: number};
+type ConflictSide = {heading: string; excerpt: string; update: {field: keyof ReviewFields; row: number; value: string}};
 type RenderResult = {status: 'ready'; prompt: string} |
   {status: 'review'; field: keyof ReviewFields; conflict?: [ConflictSide, ConflictSide]};
 
@@ -27,15 +27,21 @@ function describeOverlap(source: string, first: ReviewedEdit, second: ReviewedEd
   const start = Math.min(first.start, second.start), end = Math.max(first.end, second.end);
   const prefix = source.slice(0, start).match(/[\p{L}\p{N}_-]+[ \t]*$/u)?.[0] ?? '';
   const suffix = source.slice(end).match(/^[\p{L}\p{N}_-]+/u)?.[0] ?? '';
-  const side = (edit: ReviewedEdit) => ({
-    heading: edit.heading,
-    excerpt: (prefix + source.slice(start, edit.start) + edit.text + source.slice(edit.end, end) + suffix).trim(),
-  });
-  return [side(first), side(second)];
+  const side = (edit: ReviewedEdit, other: ReviewedEdit): ConflictSide => {
+    const from = edit.start - other.rowStart, to = edit.end - other.rowStart;
+    // Synchronize the other row when it contains the chosen edit. For a crossing
+    // range, withdraw its conflicting change and let the winner edit its own row.
+    const value = from >= 0 && to <= other.original.length
+      ? other.original.slice(0, from) + edit.text + other.original.slice(to) : other.original;
+    return {heading: edit.heading,
+      excerpt: (prefix + source.slice(start, edit.start) + edit.text + source.slice(edit.end, end) + suffix).trim(),
+      update: {field: other.field, row: other.row, value: value.trim() ? value : other.original}};
+  };
+  return [side(first, second), side(second, first)];
 }
 
 // Locate the whole reviewed row before narrowing it to the characters the author changed.
-function locateEdit(source: string, before: string, after: string, folded: boolean): SourceEdit | undefined {
+function locateEdit(source: string, before: string, after: string, folded: boolean) {
   if (!before.trim() || !after.trim()) return;
   // A trailing echo can have a full stop that its first occurrence at EOF omitted.
   if (folded && before.endsWith('.') && source.endsWith(before.slice(0, -1)) && !source.includes(before)) {
@@ -54,7 +60,7 @@ function locateEdit(source: string, before: string, after: string, folded: boole
   const limit = Math.min(before.length, after.length);
   while (left < limit && before[left] === after[left]) left++;
   while (right < limit - left && before[before.length - 1 - right] === after[after.length - 1 - right]) right++;
-  return {start: start + left, end: start + before.length - right, text: after.slice(left, after.length - right)};
+  return {rowStart: start, start: start + left, end: start + before.length - right, text: after.slice(left, after.length - right)};
 }
 
 function renderProse(wording: string, original: ReviewFields, reviewed: ReviewFields, fields: (keyof ReviewFields)[]): RenderResult {
@@ -72,12 +78,13 @@ function renderProse(wording: string, original: ReviewFields, reviewed: ReviewFi
       if (row === after[i]) continue;
       const edit = locateEdit(source, row, after[i], source !== wording);
       if (!edit || before.includes(after[i]) || before.indexOf(row) !== before.lastIndexOf(row)) return review;
+      const candidate = {...edit, heading, field, row: i, original: row};
       const overlap = edits.find(other => edit.start === other.start || (edit.start < other.end && other.start < edit.end));
       if (overlap) {
         if (edit.start === overlap.start && edit.end === overlap.end && edit.text === overlap.text) continue;
-        return {...review, conflict: describeOverlap(source, overlap, {...edit, heading})};
+        return {...review, conflict: describeOverlap(source, overlap, candidate)};
       }
-      edits.push({...edit, heading});
+      edits.push(candidate);
     }
   }
   let prompt = source;

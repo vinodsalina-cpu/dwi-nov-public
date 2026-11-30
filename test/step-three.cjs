@@ -287,22 +287,35 @@ test('Step 4 uses the last Step 3 requirement edit when revisiting the same pros
 	}
 });
 
-test('Step 4 names conflicting PostgreSQL retry edits and releases the prompt when they agree', () => {
+test('Step 4 resolves either PostgreSQL retry choice and keeps Step 3 in sync', async t => {
 	const {promptPreview} = require('../out/core/clarification');
 	const [{wording, originalSections}] = require('../prototypes/step-four/results/inputs.json');
-	const original = {...parsed(wording, 'postgres'), reviewFields: originalSections};
-	const requirements = originalSections.requirements.map(row => row.replace('retry 3 times', 'retry once'));
-	function preview(retries) {
-		const objective = originalSections.objective[0].split('\n').map(row => row.replace('retry 3 times', retries));
-		const frame = {...original, reviewFields: {...originalSections, requirements, objective}};
-		return promptPreview({frame, parsed: original}, wording);
+	for (const [choice, retries] of ['retry once', 'retry twice'].entries()) {
+		const s = harness(t, async (text, _, id) => ({...parsed(text, id), reviewFields: originalSections}), undefined, wording);
+		await until(() => s.state()?.status === 'ready', 'initial mapping');
+		const mapping = s.state().mapping;
+		const requirements = originalSections.requirements.map(row => row.replace('retry 3 times', 'retry once'));
+		const objective = originalSections.objective[0].split('\n').map(row => row.replace('retry 3 times', 'retry twice'));
+		s.accept('save-step-three-mapping', {frameId: mapping.frame.id, editVersion: mapping.editVersion, fields: {requirements, objective}});
+		await until(() => s.state()?.status === 'ready', 'conflicting edits saved');
+		const proposalId = s.flow.snapshot.rewrite.id;
+		s.accept('check-mapping', {proposalId, wording});
+		const current = s.flow.snapshot.mapping;
+		const conflict = promptPreview(current, wording);
+		assert.equal(conflict.text, undefined);
+		assert.deepEqual(conflict.choices.map(option => [option.heading, option.excerpt]),
+			[['Requirements', 'retry once'], ['Objective', 'retry twice']]);
+		const stamp = {proposalId, frameId: current.frame.id, editVersion: current.editVersion};
+		assert.equal(s.send('resolve-prompt-conflict', {...stamp, choice: 3}).status, 'blocked');
+		s.accept('resolve-prompt-conflict', {...stamp, choice});
+		const expected = wording.split('\n')[0].replace('retry 3 times', retries);
+		assert.equal(promptPreview(s.flow.snapshot.mapping, wording).text, expected);
+		assert.equal(promptPreview(s.state().mapping, wording).text, expected);
+		assert.equal(s.send('resolve-prompt-conflict', {...stamp, choice: 1 - choice}).status, 'blocked');
+		s.accept('back-from-mapping', {proposalId});
+		s.accept('check-mapping', {proposalId, wording});
+		assert.equal(promptPreview(s.flow.snapshot.mapping, wording).text, expected);
 	}
-	const blocked = preview('retry twice');
-	assert.equal(blocked.text, undefined);
-	assert.match(blocked.message, /Requirements says “retry once” and Objective says “retry twice”/);
-	const resolved = preview('retry once');
-	assert.equal(resolved.message, undefined);
-	assert.equal(resolved.text, wording.split('\n')[0].replace('retry 3 times', 'retry once'));
 });
 
 test('recovery keeps questions editable and revised wording can leave a blocked state', async t => {

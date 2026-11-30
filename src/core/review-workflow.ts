@@ -1,4 +1,4 @@
-import { clarificationQuestions, type Answer } from './clarification';
+import { clarificationQuestions, promptPreview, type Answer } from './clarification';
 import type { LogCapture } from './review-logs';
 import { stepId } from './step-id';
 import type { HistorySide } from './action-history';
@@ -103,6 +103,7 @@ export type ReviewCommand = { type: 'sync' } | (Readonly<{ version: number; revi
 	| { type: 'check-mapping' | 'rewrite-input'; proposalId: number; wording: string }
 	| { type: 'back-from-mapping'; proposalId: number }
 	| { type: 'answer-question'; proposalId: number; frameId: string; editVersion: number; questionId: string; answer: string }
+	| { type: 'resolve-prompt-conflict'; proposalId: number; frameId: string; editVersion: number; choice: number }
 	| { type: 'save-mapping'; proposalId: number; frameId: string; editVersion: number; frame: PromptMapping }
 	| { type: 'review' | 'undo' | 'redo' | 'restore' | 'harper' | 'rewrite' | 'cancel' }
 	| { type: 'drop-action'; side: HistorySide; index: number }
@@ -1135,7 +1136,7 @@ export class ReviewWorkflow {
 			return this.openBranch(++this.nextBranch, { tags: this.tags, timeline: copy.timeline(), stage: { phase: 'ready' }, title: message.text, copyKey: message.key });
 		}
 		if (this.batch && !['edit', 'undo', 'redo', 'drop-action', 'restore', 'revoke', 'validate', 'next', 'choose', 'replacement-clipped', 'retry-text-review',
-			'rewrite-reviewed', 'use-reviewed-wording', 'cancel', 'confirm-rewrite', 'keep-draft', 'rewrite-input', 'check-mapping', 'save-mapping', 'answer-question', 'back-from-mapping'].includes(message.type)) return blocked;
+			'rewrite-reviewed', 'use-reviewed-wording', 'cancel', 'confirm-rewrite', 'keep-draft', 'rewrite-input', 'check-mapping', 'save-mapping', 'answer-question', 'resolve-prompt-conflict', 'back-from-mapping'].includes(message.type)) return blocked;
 		switch (message.type) {
 			case 'rewrite-input': {
 				if (stage.phase !== 'proposal' || stage.rewrite.id !== message.proposalId || stage.rewrite.review.status === 'checking') return blocked;
@@ -1181,6 +1182,30 @@ export class ReviewWorkflow {
 				check.result = {...check.result, answers, editVersion: check.result.editVersion + 1,
 					status: questions.every(q => answers.some(a => a.questionId === q.id)) && check.result.frame.actions.length ? 'mapped' : 'needs-revision'};
 				this.sessionMappings.set(check.proposal.result, {wording:check.proposal.checkedWording!, result:check.result});
+				return this.commit();
+			}
+			case 'resolve-prompt-conflict': {
+				const check = this.mapping;
+				if (stage.phase !== 'proposal' || stage.rewrite.id !== message.proposalId || !check || !('frame' in check.result) ||
+					check.id !== message.frameId || check.result.editVersion !== message.editVersion) return blocked;
+				const wording = check.proposal.checkedWording!;
+				const preview = promptPreview(check.result, wording);
+				if (!index(message.choice) || !('choices' in preview)) return blocked;
+				const update = preview.choices?.[message.choice]?.update;
+				if (!update) return blocked;
+				const current = check.result.frame;
+				const rows = current.reviewFields?.[update.field]?.flatMap(value => value.split(/\r?\n/));
+				if (!rows || update.row >= rows.length) return blocked;
+				rows[update.row] = update.value;
+				const frame = {...current, reviewFields: {...current.reviewFields, [update.field]: rows}};
+				check.result = {...check.result, frame, editVersion: check.result.editVersion + 1};
+				this.sessionMappings.set(check.proposal.result, {wording, result: check.result});
+				const reviewed = clarification?.mapping;
+				if (clarification && reviewed?.frame.id === check.id && reviewed.wording === wording) {
+					const fields = {...reviewed.frame.reviewFields, [update.field]: rows};
+					clarification.mapping = {...reviewed, frame: {...reviewed.frame, reviewFields: fields}, editVersion: reviewed.editVersion + 1};
+					clarification.history.mappingEdits = {wording, fields};
+				}
 				return this.commit();
 			}
 			case 'save-mapping': {
