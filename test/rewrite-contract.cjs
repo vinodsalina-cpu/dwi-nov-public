@@ -82,6 +82,20 @@ test('worker edits, copies, Unicode and obligation evidence reach approval with 
 	assert.equal(s.flow.snapshot.workerInput, undefined);
 });
 
+test('the reviewer can keep both export instructions when a proposed rewrite narrows the scope', async t => {
+	const original = 'Test the export. Test the export on Windows too.';
+	const s = session(t, original);
+	const run = s.start();
+	run.resolve(replaceAll(run.input, 'Test the export on Windows.'));
+	await s.checked();
+	const {rewrite, workerInput} = s.flow.snapshot;
+	assert.equal(rewrite.text, original);
+	assert.equal(rewrite.proposed, 'Test the export on Windows.');
+	assert.equal(workerInput, undefined);
+	s.act('keep-draft', {proposalId: rewrite.id});
+	assert.equal(s.flow.readWorkerInput(s.flow.snapshot.version).wording, original);
+});
+
 test('raw text, forged authority, invalid ranges, changed literals and wrong bindings fail without a proposal', async t => {
 	const s = session(t, 'Please inspect parser.ts and keep it.');
 	const cases = [
