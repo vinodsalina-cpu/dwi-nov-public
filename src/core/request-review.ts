@@ -1,4 +1,5 @@
 import { listActions, mapRange, omitAction, TextReplay, spliceBetween, textActionLabel, type HistorySide } from './action-history';
+import { quotationRanges } from './quotation-ranges';
 import type { Choice } from './text-review';
 import { asciiWords, detectMarkov, markovBaseline, type MarkovOptions, type MarkovWord, type MarkovFinding, type TextSpan } from './markov';
 
@@ -289,7 +290,12 @@ export class RequestReview {
 	}
 
 	replacementFlags(): readonly TextSpan[] {
-		return this.withoutValidated(this.repeatedWords);
+		return this.withoutValidated(this.withoutQuoted(this.repeatedWords));
+	}
+
+	private withoutQuoted<T extends TextSpan>(spans: readonly T[]): T[] {
+		const quotes = quotationRanges(this.text);
+		return spans.filter(span => !quotes.some(quote => quote.start < span.end && span.start < quote.end));
 	}
 
 	previewFlags(observe = this.observe): readonly MarkovWord[] {
@@ -304,7 +310,7 @@ export class RequestReview {
 		}
 		const terms = new Set(this.kept.filter(item => item.scope === 'term').map(item => item.word.text));
 		const occurrences = new Set(this.kept.filter(item => !item.advisory && item.scope === 'occurrence').map(item => item.word.start));
-		const flags = this.withoutValidated(this.detected.words.filter(word => !terms.has(word.text) && !occurrences.has(word.start)));
+		const flags = this.withoutValidated(this.withoutQuoted(this.detected.words.filter(word => !terms.has(word.text) && !occurrences.has(word.start))));
 		observe?.({text: this.text, options: {...markovBaseline, ...this.options}, cached, findings: this.detected.findings, flags});
 		return flags;
 	}

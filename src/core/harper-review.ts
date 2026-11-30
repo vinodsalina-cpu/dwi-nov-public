@@ -1,4 +1,5 @@
 import type { HarperHandoff } from './request-review';
+import { quotationRanges } from './quotation-ranges';
 
 type HarperEdit = Readonly<{ start: number; end: number; replacement: string; contextScore?: number }>;
 type HarperFinding = Readonly<{
@@ -33,7 +34,7 @@ export async function createHarperReviewer(signal?: AbortSignal) {
 		async check(handoff: HarperHandoff, cancellation?: AbortSignal): Promise<HarperReview> {
 			cancellation?.throwIfAborted();
 			const { text, revision } = handoff;
-			const protectedRanges = technicalLiteralRanges(text);
+			const protectedRanges = [...technicalLiteralRanges(text), ...quotationRanges(text)];
 			const lints = await linter.lint(text, { language: 'markdown' });
 			const findings: HarperFinding[] = [];
 			try {

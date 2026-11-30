@@ -1,6 +1,7 @@
 import {sentences, replaceSentences} from './formal-sentences';
 import { sourceRange, sourceRef, type EditPiece, type EditRequest, type EditSkillResult } from './edit-contract';
 import { completeWithQwen, QwenRewriteError } from './qwen-rewrite';
+import { sameQuotedText } from './quotation-ranges';
 
 const grammarEdit = [
 	'Correct grammar, spelling, capitalization and punctuation in the supplied sentence.',
@@ -149,7 +150,7 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 				edits.set(sentence, text);
 			}
 			const safe = quantityFacts(source) === quantityFacts(text) && markersIn(source) === markersIn(text) &&
-				optional.test(source) === optional.test(text) && !/[\r\n]/u.test(text) &&
+				optional.test(source) === optional.test(text) && sameQuotedText(source, text) && !/[\r\n]/u.test(text) &&
 				(instruction === grammarEdit || sentences(text).length === 1) &&
 				(instruction !== concisionEdit || onlyRemovesWords(source, text));
 			variants.push(safe ? text : source);
@@ -184,6 +185,7 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 		candidate = replaceSentences(edited, clauses, clauses.map(({text}, id) => removed.has(id) ? '' : text));
 	}
 	if (!candidate.trim() || candidate === masked) return {...envelope, kind: 'unchanged'};
+	if (!sameQuotedText(masked, candidate)) throw invalid('The quotation markup changed.');
 	const content = pieces(candidate);
 	if (quantityFacts(masked) !== quantityFacts(candidate)) throw invalid('A quantity or its qualifier was added, removed or changed.');
 	const {equivalent} = await ask(

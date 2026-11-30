@@ -47,3 +47,21 @@ test('reject a model edit that deletes part of a word during whole-prompt assemb
     assert.equal(applyEditResult(request, compared.result).value.text, 'Provide the complete report.');
   }
 });
+
+test('bundled formal review ignores a new quote around the entire request', async () => {
+  const original = "The sign-in page says 'pasword required'. Correct the message.";
+  const request = createRewriteRequest({text: original, revision: 0}, 'regression', 'quote');
+  const worker = {
+    probe: async (rows, kinds) => rows.flatMap(() => kinds.map(() => false)),
+    formalVerb: async () => 'provide',
+    rewrite: async r => ({
+      schemaVersion: 1, jobId: r.jobId, source: sourceRef(r.source), kind:'proposal',
+      edits: [
+        {id:'open', kind:'insert', at:r.source.boundaries[0].id, content:[{kind:'text', text:'"'}]},
+        {id:'close', kind:'insert', at:r.source.boundaries.at(-1).id, content:[{kind:'text', text:'"'}]},
+      ],
+    }),
+  };
+  const compared = await bundledFormal(worker, request, new AbortController().signal, 'shared');
+  assert.equal(compared.result.kind, 'unchanged');
+});

@@ -147,3 +147,24 @@ test('cancellation between passes stops the run', async () => {
 	}),{name:'AbortError'});
 	assert.equal(calls,1);
 });
+
+test('protects the quoted typo and rejects a model wrapping surrounding prose in new quotes', async () => {
+	const original = "the signin page says 'pasword required', fix the spelling in the message but keep the existing sign-in flow";
+	const source = request(original);
+	const calls = [];
+	const revised = 'The sign-in page says DWI_LITERAL_0_END, fix the spelling in the message but keep the existing sign-in flow.';
+	const result = await rewriteFormal(source, signal, scripted([
+		{text:'"The sign-in page says DWI_LITERAL_0_END, fix the spelling in the message but keep the existing sign-in flow."'},
+		{text:revised},
+		{text:'"' + revised + '"'},
+		{equivalent:true},
+	], calls, true));
+	assert.equal(calls[0].input.sentence, original.replace("'pasword required'", 'DWI_LITERAL_0_END') + '.');
+	assert.deepEqual(calls[1].input, calls[0].input, 'the new outer quotation was discarded');
+	assert.ok(calls.every(call => !JSON.stringify(call).includes('pasword')));
+	const applied = applyEditResult(source, result);
+	assert.ok(applied.ok);
+	assert.equal(applied.value.text, revised.replace('DWI_LITERAL_0_END', "'pasword required'"));
+	assert.ok(applied.value.provenance.some(part => part.source &&
+		original.slice(part.source.start, part.source.end) === "'pasword required'"));
+});

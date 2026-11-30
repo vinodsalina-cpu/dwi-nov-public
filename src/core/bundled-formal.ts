@@ -4,6 +4,7 @@ import type {ModernBertWorker} from './modernbert-rewrite';
 import {kinds, type Probe, type Strategy} from './modernbert/formal-probes';
 import {sentences, replaceSentences} from './formal-sentences';
 import {copyeditSentence} from './formal-copyedit';
+import {sameQuotedText} from './quotation-ranges';
 
 const graphemes = new Intl.Segmenter('en', {granularity:'grapheme'});
 type DiffPart = {value:string[]; added?:boolean; removed?:boolean};
@@ -46,7 +47,7 @@ function proposal(request: EditRequest, text: string): EditSkillResult {
 function usableNativeEdit(source: string, result: {text: string; changes: readonly {text: string; rangeOffset: number; rangeLength: number}[]}) {
 	const operators = (text: string) => text.toLowerCase().match(
 		/\b(?:do not|don't|dont|not|never|only|unless|before|after|until|if|possible|around|about|once|twice|\d+(?:[.,]\d+)*[km%]?)\b/gu) ?? [];
-	if (operators(source).join('|') !== operators(result.text).join('|')) return false;
+	if (operators(source).join('|') !== operators(result.text).join('|') || !sameQuotedText(source, result.text)) return false;
 	return !result.changes.some(change => {
 		if (change.text || !change.rangeLength) return false;
 		const start = change.rangeOffset, end = start + change.rangeLength;

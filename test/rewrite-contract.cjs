@@ -393,3 +393,14 @@ test('source clauses retain scoped instructions and reject unsupported or alread
 	const list = 'Deploy only if tests, lint, and type checks pass.';
 	assert.deepEqual((await check(list,'lint',target)).f.conditions,['only if tests, lint, and type checks pass']);
 });
+
+test('protects whole quoted strings without mistaking contractions or code for prose quotes', () => {
+	const technical = '`const name = "raw";`';
+	const exact = ["'pasword required'", '"  pasword required  "', '‘API error’', '“Nested \'example\' text.”',
+		"'It isn\'t ready'", '"It says \\"pasword\\"..."', technical];
+	const text = "Don't change the users’ label from the '90s. " + exact.join(' and ') + '.';
+	const request = createRewriteRequest({text, revision:1}, 'source', 'job');
+	const boundaries = new Map(request.source.boundaries.map(item => [item.id, item.offset]));
+	const protectedText = request.source.protectedLiterals.map(({range}) => text.slice(boundaries.get(range.start), boundaries.get(range.end)));
+	assert.deepEqual(protectedText, exact);
+});
