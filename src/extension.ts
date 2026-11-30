@@ -386,8 +386,15 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		})),
 		vscode.commands.registerCommand('dwi.projectContext.copyFinal', (node?: PromptRef) => safe('Could not copy agent-ready prompt', async () => {
 			if (!node?.projectId || !node.promptId) return;
-			if (promptBinding?.projectId === node.projectId && promptBinding.promptId === node.promptId) await flushPrompt();
-			const text = await projectViews.readAgentReadyCopy(node.projectId, node.promptId);
+			let text: string | undefined;
+			if (promptBinding?.projectId === node.projectId && promptBinding.promptId === node.promptId) {
+				await flushPrompt();
+				if (promptBinding?.projectId === node.projectId && promptBinding.promptId === node.promptId) {
+					const approved = workflow.snapshot.workerInput;
+					if (approved && await saveAgentReadyCopy(approved.wording, approved.version)) text = approved.wording;
+				}
+			}
+			text ??= await projectViews.readAgentReadyCopy(node.projectId, node.promptId);
 			if (!text) throw new Error('Finalize the current wording before copying an agent-ready prompt.');
 			await vscode.env.clipboard.writeText(text);
 		})),

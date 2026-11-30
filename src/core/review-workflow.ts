@@ -12,7 +12,7 @@ import { mapPrompt, readPromptMapping, taskLabel, taskLabels, type PromptMapping
 import { RequestReview, type DraftSnapshot, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
 import { applyEditResult, createEditRequest, createSourceSnapshot, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceInput, type SourceSnapshot } from './edit-contract';
 import { createRewriteRequest } from './rewrite-request';
-import { attachedContextGaps, attachedContextReferences, includeContextSources, type ContextSource } from './context-sources';
+import { attachedContextGaps, attachedContextReferences, includeContextSources, resolveAttachedContext, type ContextSource } from './context-sources';
 import { answerInput, validateAnswer, type FileAnswer } from './question-input';
 import { contextQuestion, activeDecisions, assessStepThree, assessmentWording, commitAnswer, newHistory, restoreClarification, saveStepThreeMapping,
 	type ApprovedEvidence, type ClarificationHistory, type Reference, type Response, type StepThreeServices, type StepThreeState } from './step-three';
@@ -232,7 +232,9 @@ export class ReviewWorkflow {
 		if (!this.services.stepThree || !state) return;
 		if (this.stage.phase === 'proposal' || this.stage.phase === 'confirmed') {
 			const review = this.stage.rewrite.review;
-			return this.checkingComposedWording === state || (state.history.wording === review.wording && review.status !== 'checking') ? state : undefined;
+			const approved = this.stage.phase === 'confirmed' && this.stage.rewrite.confirmed === review.wording;
+			return approved || this.checkingComposedWording === state ||
+				(state.history.wording === review.wording && review.status !== 'checking') ? state : undefined;
 		}
 		return this.restoredClarification ? state : undefined;
 	}
@@ -271,15 +273,23 @@ export class ReviewWorkflow {
 			const ids = (items: readonly ContextSource[]) => attachedContextGaps(history.wording, items).map(gap => contextQuestion(gap).id);
 			const currentIds = new Set(ids(sources));
 			const obsolete = new Set(ids(previous).filter(id => !currentIds.has(id)));
-			const index = history.path.findIndex(({question}) => obsolete.has(question.id) ||
-				question.control.kind === 'fields' && question.control.fields.some(field => obsolete.has(field.id)));
-			if (index >= 0) {
-				history.orphaned.push({steps:history.path.splice(index), at:new Date().toISOString()});
-				history.position = Math.min(history.position, Math.max(0, index - 1));
+			const isObsolete = ({question}: (typeof history.path)[number]) => obsolete.has(question.id) ||
+				question.control.kind === 'fields' && question.control.fields.some(field => obsolete.has(field.id));
+			const removed = history.path.filter(isObsolete);
+			if (removed.length) {
+				const active = history.path[history.position];
+				history.orphaned.push({steps:removed, at:new Date().toISOString()});
+				history.path = history.path.filter(item => !isObsolete(item));
+				history.position = Math.max(0, history.path.indexOf(active));
 				delete history.mappingEdits;
 			}
-			if (confirmed) this.checkWording(history.wording);
-			else this.assessClarification(state, true);
+			this.clearMapping();
+			if (this.stage.phase === 'proposal') this.sessionMappings.delete(this.stage.rewrite.result);
+			if (confirmed || this.checkingComposedWording === state) {
+				state.mapping = undefined;
+				state.status = 'resume';
+				this.checkWording(history.wording);
+			} else this.assessClarification(state);
 		} else this.commit(this.notice);
 		return true;
 	}
@@ -388,7 +398,8 @@ export class ReviewWorkflow {
 						saved.confirmed!.slice(part.output.start, part.output.end) === saved.source.text.slice(part.source.start, part.source.end)));
 			if (!saved.confirmed.trim() || !validCoverage || kind === 'proposal' && saved.confirmed !== result.text ||
 				kind === 'source' && saved.confirmed !== timelineText || kind === 'edited' && (changes[0].rangeOffset !== 0 || changes[0].rangeLength !== saved.source.text.length || changes[0].text !== saved.confirmed)) return;
-		stage = {phase:'confirmed', base:{phase:'ready'}, rewrite:{...proposal, confirmed:saved.confirmed, restoredConfirmationKind:kind}};
+		stage = {phase:'confirmed', base:{phase:'ready'}, rewrite:{...proposal, review:{...proposal.review, status:saved.review.status},
+				confirmed:saved.confirmed, restoredConfirmationKind:kind}};
 		}
 		return stage;
 	}
@@ -478,7 +489,10 @@ export class ReviewWorkflow {
 		if (this.stage.phase === 'proposal' || this.stage.phase === 'confirmed') {
 			Object.assign(this.stage.rewrite, {revision: this.draft.revision, id: this.version + 1});
 		}
-		this.commit(checkpoint.interrupted ? 'Previous review work was interrupted. Review it again to continue.' : undefined);
+		const clarification = this.visibleClarification;
+		if (this.stage.phase === 'confirmed' && clarification?.status === 'resume' && this.contextSources.length) {
+			this.assessClarification(clarification, true);
+		} else this.commit(checkpoint.interrupted ? 'Previous review work was interrupted. Review it again to continue.' : undefined);
 		return true;
 	}
 
@@ -499,6 +513,7 @@ export class ReviewWorkflow {
 			rewriteOutcome: 'rewriteOutcome' in base ? base.rewriteOutcome : undefined,
 			rewrite: 'rewrite' in stage ? stage.rewrite as Proposal & { confirmed?: string } : stage.phase === 'rewriting' ? stage.previous?.rewrite as (Proposal & {confirmed?: string}) | undefined : undefined,
 			mapping: this.mapping?.result, mappingId: this.mapping?.id,
+			readyPreview: this.composedPrompt('ready'),
 			...(this.services.stepThree && { clarificationEnabled: true }),
 			...(clarification && { clarification: {
 				session: clarification.history.id, questionIds: clarification.history.path.map(item => item.question.id),
@@ -537,8 +552,11 @@ export class ReviewWorkflow {
 		const provenance = kind === 'proposal' ? result.provenance :
 			[{ output: { start: 0, end: confirmed.length }, source: kind === 'source' ? { start: 0, end: text.length } : null }];
 		const saved = this.sessionMappings.get(result);
+		const finalFrame = this.visibleClarification?.mapping?.frame;
+		const approvedMapping = finalFrame?.bindings?.length && this.composedPrompt('ready')?.text === confirmed
+			? finalFrame : saved?.wording === confirmed && saved.result.editVersion > 0 ? saved.result.frame : undefined;
 		return structuredClone({ ...(this.tags && {tags: this.tags}), version, revision, proposalId: id, sourceText: text, wording: confirmed,
-			...(saved?.wording === confirmed && saved.result.editVersion > 0 && {mapping: saved.result.frame}),
+			...(approvedMapping && {mapping: approvedMapping}),
 			approval: { kind, jobId: result.jobId, source: sourceRef(source) }, changes, provenance, editResult: result });
 	}
 
@@ -604,6 +622,7 @@ export class ReviewWorkflow {
 		const history = structuredClone(state.history);
 		const sources = this.contextSources;
 		const position = history.position;
+		const pendingQuestion = history.path.find(step => !step.response)?.question.id;
 		this.assessment = job;
 		state.status = 'checking'; state.mapping = undefined; state.message = undefined;
 		this.commit();
@@ -615,7 +634,9 @@ export class ReviewWorkflow {
 					context: (wording, signal) => this.clarificationEvidence(wording, sources, signal, history.wording),
 				}, stepId(), signal, seed);
 				if (this.assessment !== job || this.stepThree !== state) return;
-				if (preservePosition && position < history.path.length) history.position = position;
+				// Keep the review cursor on resume unless the assessment asks a new question.
+				if (preservePosition && position < history.path.length &&
+					(assessment.status !== 'questions' || history.path.at(-1)?.question.id === pendingQuestion)) history.position = position;
 				Object.assign(state, {mapping: undefined, message: undefined, ...assessment, history});
 			} catch (error) {
 				if (this.assessment !== job) return;
@@ -633,14 +654,14 @@ export class ReviewWorkflow {
 		const attached = attachedContextReferences(wording, sources);
 		const project = await this.services.stepThree?.context?.(wording, signal);
 		signal.throwIfAborted();
-		const gaps = attachedContextGaps(original, sources);
-		if (!attached.length && !gaps.length) return project ?? {relevance: 'unknown', references: []};
+		const {gaps, resolved} = resolveAttachedContext(original, sources);
+		if (!attached.length && !gaps.length) return {...(project ?? {relevance: 'unknown', references: []}), resolved};
 		const references = [...attached];
 		for (const item of project?.references ?? []) {
 			if (references.length === 3) break;
 			if (!references.some(reference => reference.label === item.label && reference.excerpt === item.excerpt)) references.push(item);
 		}
-		return {relevance: 'match', references, gaps};
+		return {relevance: 'match', references, gaps, resolved};
 	}
 
 	clarificationResource(version: unknown, id: unknown, field?: unknown) {
@@ -1399,6 +1420,9 @@ export class ReviewWorkflow {
 			case 'confirm-rewrite': case 'keep-draft': {
 				if (!index(message.proposalId)) return invalid;
 				if (stage.phase !== 'proposal' || stage.rewrite.id !== message.proposalId) return blocked;
+				if (this.services.stepThree && this.contextSources.length &&
+					(stage.rewrite.review.status === 'checking' || message.type === 'keep-draft' && clarification &&
+						(clarification.status !== 'ready' || clarification.mapping?.frame.bindings?.length))) return blocked;
 				const wording = message.type === 'keep-draft' ? stage.rewrite.text : message.wording;
 				if (typeof wording !== 'string' || !wording.trim()) return { status: 'invalid', notice: 'Enter wording before confirming.' };
 				if (message.type === 'confirm-rewrite') {

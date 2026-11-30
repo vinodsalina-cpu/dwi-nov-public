@@ -1,3 +1,4 @@
+import type { ActionOccurrence, SourceCitation } from './context-sources';
 import { checkSourceClauses } from './source-clauses';
 import { completeWithQwen } from './qwen-rewrite';
 import { applyEditResult, type Modality, type ObligationFrame, type SourceRange } from './edit-contract';
@@ -22,7 +23,19 @@ type ParsedGraph = {
 export const reviewFieldNames = ['objective', 'requirements', 'decisions', 'completed', 'deferred', 'queued', 'blocked', 'nextMove', 'files', 'context', 'unresolved'] as const;
 export type ReviewFields = Partial<Record<typeof reviewFieldNames[number], string[]>>;
 
+// Host-grounded edges use reviewed wording offsets and independent attachment citations.
+export type ContextBinding = {
+	kind: 'target' | 'condition' | 'scope';
+	field: string;
+	action: ActionOccurrence;
+	value: string;
+	sources: readonly SourceCitation[];
+	quantity?: number;
+	decision?: { questionId: string; answer: string };
+};
+
 export type PromptMapping = {
+	bindings?: readonly ContextBinding[];
 	reviewFields?: ReviewFields;
 	graph?: ParsedGraph;
 	id: string;

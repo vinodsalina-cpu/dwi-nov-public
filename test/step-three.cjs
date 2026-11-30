@@ -435,3 +435,113 @@ test('a concrete target can resolve vague recovery before the three-attempt cap'
 	commitAnswer(history, answer('Update the export settings in settings.json.'));
 	assert.equal((await check(history, parse)).status, 'ready');
 });
+
+const ordersWording = 'Fetch orders from an API and save them in PostgreSQL. Retry once if the connection fails.';
+const destinationField = 'PostgreSQL destination table';
+const ordersApi = {id:'api', label:'Orders API', category:'repository',
+	content:'GET /orders\nThe same ID may appear again.\nPostgreSQL destination table: TBD'};
+const ordersSchema = {id:'schema', label:'Schema', category:'repository',
+	content:'CREATE TABLE app.inbox (\n id text PRIMARY KEY\n);\nCREATE TABLE app.archive (\n id text PRIMARY KEY\n);'};
+const storageRule = (id, value) => ({id, label:id, category:'rules', content:`${destinationField}: ${value}`});
+const setOrdersSources = (flow, rules) => flow.setContextSources(flow.stepIds[0], flow.contextSources, [ordersApi, ordersSchema, ...rules]);
+const ordersTarget = step => step.mapping.frame.bindings.find(binding => binding.field === destinationField);
+
+async function answerOrderDecisions(s) {
+	const question = await until(() => s.state()?.status === 'questions' && s.state().question, 'existing ID question');
+	assert.equal(question.quotes[0], 'Existing ID policy');
+	s.respond('Update the existing row by id.');
+	const retry = await until(() => s.state()?.status === 'questions' && s.state().question, 'retry question');
+	assert.equal(retry.quotes[0], 'Connection retry scope');
+	s.respond({selected:[retry.control.options.find(option => option.label === 'API connection only').id]});
+	return until(() => s.state()?.status === 'ready' && s.state(), 'orders mapping ready');
+}
+
+test('an in-flight assessment for a replaced rule cannot publish its old save destination', async t => {
+	let nextMap;
+	const s = harness(t, async (wording, signal, id) => {
+		if (nextMap) {
+			const block = nextMap;
+			nextMap = undefined;
+			await block(signal);
+		}
+		return parsed(wording, id);
+	}, undefined, ordersWording);
+	await until(() => s.state()?.status === 'ready', 'base mapping ready');
+	const initial = storageRule('storage', 'app.inbox');
+	const revised = storageRule('storage', 'app.archive');
+	assert.equal(setOrdersSources(s.flow, [initial]), true);
+	const ready = await answerOrderDecisions(s);
+	assert.equal(ordersTarget(ready).value, 'app.inbox');
+
+	let releaseOlder;
+	const olderStarted = new Promise(resolve => {
+		nextMap = signal => new Promise(release => { releaseOlder = release; resolve(signal); });
+	});
+	const relevantNote = {id:'note', label:'Note', category:'documents', content:'Orders are imported every day.'};
+	assert.equal(setOrdersSources(s.flow, [initial, relevantNote]), true);
+	const staleSignal = await olderStarted;
+
+	let releaseNewer;
+	const newerStarted = new Promise(resolve => {
+		nextMap = () => new Promise(release => { releaseNewer = release; resolve(); });
+	});
+	assert.equal(setOrdersSources(s.flow, [revised, relevantNote]), true);
+	assert.equal(staleSignal.aborted, true);
+	releaseOlder();
+	await newerStarted;
+	assert.equal(s.state().status, 'checking');
+	assert.equal(s.state().mapping, undefined);
+	assert.equal(s.flow.readWorkerInput(s.flow.snapshot.version), undefined);
+	releaseNewer();
+	const switched = await until(() => s.state()?.status === 'ready' && s.state(), 'current mapping ready');
+	assert.deepEqual(switched.decisions, ready.decisions);
+	assert.equal(ordersTarget(switched).value, 'app.archive');
+});
+
+test('conflicting rule order leaves the same question and both choices bind their own sources', async t => {
+	const inbox = storageRule('Inbox rule', 'app.inbox');
+	const archive = storageRule('Archive rule', 'app.archive');
+	const questions = [];
+	for (const [rules, selected] of [[[inbox, archive], inbox], [[archive, inbox], archive]]) {
+		const s = harness(t, async (wording, _, id) => parsed(wording, id), undefined, ordersWording);
+		const {flow} = s;
+		await until(() => s.state()?.status === 'ready', 'base mapping ready');
+		assert.equal(setOrdersSources(flow, [inbox]), true);
+		const original = await answerOrderDecisions(s);
+		const command = {proposalId:flow.snapshot.rewrite.id, wording:flow.composedPrompt('ready').text};
+		s.accept('confirm-rewrite', command);
+		await until(() => flow.snapshot.rewrite.review.wording === command.wording &&
+			flow.snapshot.rewrite.review.status === 'ready', 'approval wording checked');
+		s.accept('confirm-rewrite', command);
+		assert.equal(flow.readWorkerInput(flow.snapshot.version).wording, command.wording);
+		assert.equal(setOrdersSources(flow, rules), true);
+		const conflict = await until(() => s.state()?.status === 'questions' && s.state(), 'destination conflict');
+		questions.push(conflict.question);
+		assert.equal(conflict.total, original.total + 1);
+		assert.deepEqual(conflict.decisions, original.decisions);
+		assert.equal(conflict.question.quotes[0], destinationField);
+		assert.equal(conflict.question.reference.excerpt, `[${archive.label}] ${archive.content}\n[${inbox.label}] ${inbox.content}`);
+		assert.equal(flow.readWorkerInput(flow.snapshot.version), undefined);
+		const value = selected.content.slice(destinationField.length + 2);
+		const option = conflict.question.control.options.find(entry => entry.label === value);
+		s.respond({selected:[option.id]});
+		const chosen = await until(() => s.state()?.status === 'ready' && s.state(), 'resolved conflict');
+		const binding = ordersTarget(chosen);
+		assert.equal(binding.value, value);
+		assert.deepEqual(binding.sources, [{sourceId:selected.id, label:selected.label, excerpt:selected.content}]);
+		assert.deepEqual(binding.decision, {questionId:conflict.question.id, answer:value});
+		assert.equal(flow.readWorkerInput(flow.snapshot.version), undefined);
+
+		const checkpoint = flow.exportCheckpoint();
+		assert.equal(setOrdersSources(flow, [archive]), true);
+		const settled = await until(() => s.state()?.status === 'ready' && s.state(), 'unique rule after conflict');
+		assert.deepEqual(settled.decisions, original.decisions);
+		assert.equal(ordersTarget(settled).value, 'app.archive');
+		assert.equal(ordersTarget(settled).decision, undefined);
+		assert.equal(flow.restoreCheckpoint(JSON.parse(JSON.stringify(checkpoint))), true);
+		s.accept('resume-clarification');
+		const restored = await until(() => s.state()?.status === 'ready' && s.state(), 'restored conflict resolution');
+		assert.deepEqual(ordersTarget(restored), binding);
+	}
+	assert.deepEqual(questions[0], questions[1]);
+});

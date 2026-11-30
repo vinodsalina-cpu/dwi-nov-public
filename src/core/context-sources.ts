@@ -52,19 +52,61 @@ export function attachedContextReferences(wording: string, sources: readonly Con
 	return references;
 }
 
-export type ContextGap = { field: string; prompt?: string; reference: Reference; alternatives: string[]; choices?: string[] };
+export type SourceCitation = Reference & { sourceId: string };
+type ContextValue = { value: string; sources: SourceCitation[] };
+type ContextDecision = {
+	field: string;
+	prompt?: string;
+	reference: Reference;
+	candidates: ContextValue[];
+	choices?: string[];
+};
+export type ContextGap = ContextDecision & { alternatives: string[] };
+export type ActionOccurrence = { quote: string; start: number; end: number };
+const destinationField = 'postgresql destination table';
+const destinationAction = /\b(?:save|write|store|insert|load)\b[^.!?\n]*?\bpostgres(?:ql)?(?:\s+database)?\b/giu;
+const retryAction = /\bretry\b(?:\s+(once|twice|\d+\s+times?)\b)?/giu;
 
-// Read explicitly declared open decisions in selected text. Identical concrete
-// declarations corroborate each other. A topical word match is never a value.
-export function attachedContextGaps(wording: string, sources: readonly ContextSource[]): ContextGap[] {
-	const fields = new Map<string, {field: string; open?: Reference; prompt?: string; choices?: string[]; values: Set<string>}>();
-	const documents = sources.flatMap(source => 'content' in source ? [{label:source.label, content:source.content}] : []);
+export function contextAction(field: string, wording: string): {
+	kind: 'target' | 'condition' | 'scope'; action: ActionOccurrence; quantity?: number;
+} | undefined {
+	const name = field.toLowerCase();
+	const kind = name === destinationField ? 'target' : name === 'existing id policy' ? 'condition' :
+		name === 'connection retry scope' ? 'scope' : undefined;
+	if (!kind) return;
+	const [match, another] = wording.matchAll(kind === 'scope' ? retryAction : destinationAction);
+	if (!match || another) return;
+	const quote = match[0], start = match.index;
+	const count = match[1]?.toLowerCase();
+	const quantity = count === 'once' ? 1 : count === 'twice' ? 2 : Number.parseInt(count ?? '', 10);
+	return {kind, action: {quote, start, end: start + quote.length}, ...(Number.isSafeInteger(quantity) && {quantity})};
+}
+
+// A declaration resolves an open field. An incidental mention, including a SQL
+// table declaration, cannot pick its value.
+export function resolveAttachedContext(wording: string, sources: readonly ContextSource[]) {
+	type Field = { field: string; open?: Reference; prompt?: string; choices?: string[]; values: Map<string, SourceCitation[]> };
+	const fields = new Map<string, Field>();
+	const documents = sources.filter(source => 'content' in source);
+	function group(field: string) {
+		const key = field.toLowerCase();
+		const existing = fields.get(key);
+		if (existing) return existing;
+		const next: Field = {field, values: new Map()};
+		fields.set(key, next);
+		return next;
+	}
+	function recordValue(field: Field, value: string, citation?: SourceCitation) {
+		const citations = field.values.get(value) ?? [];
+		if (citation && !citations.some(item => item.sourceId === citation.sourceId && item.excerpt === citation.excerpt)) citations.push(citation);
+		field.values.set(value, citations);
+	}
 	function declare(field: string, reference: Reference, prompt: string, choices?: string[]) {
-		const key = field.toLowerCase(), group = fields.get(key) ?? {field, values:new Set<string>()};
-		group.open ??= reference;
-		group.prompt = prompt;
-		group.choices = choices;
-		fields.set(key, group);
+		const item = group(field);
+		item.open ??= reference;
+		item.prompt = prompt;
+		item.choices = choices;
+		return item;
 	}
 	function referenceFor(pattern: RegExp) {
 		for (const doc of documents) {
@@ -74,56 +116,74 @@ export function attachedContextGaps(wording: string, sources: readonly ContextSo
 		return undefined;
 	}
 
-	function read(content: string, label?: string) {
+	function read(content: string, doc?: (typeof documents)[number]) {
 		for (const line of content.split(/\r?\n/u)) {
 			const match = /^\s*(?:[-*]\s+)?([\p{L}][\p{L}\p{N} _/-]{1,79}):[ \t]+(\S.*?)\s*$/u.exec(line);
 			if (!match) continue;
-			const field = match[1].trim(), value = match[2];
-			const key = field.toLowerCase();
-			const group = fields.get(key) ?? {field, values: new Set<string>()};
+			const field = group(match[1].trim()), value = match[2];
 			if (/^(?:TBD|unspecified|undecided|unknown|\?)[.]?$/iu.test(value)) {
-				if (label && !group.open) group.open = {label, excerpt:line.trim()};
-			} else group.values.add(value);
-			fields.set(key, group);
+				if (doc && !field.open) field.open = {label:doc.label, excerpt:line.trim()};
+			} else recordValue(field, value, doc && {sourceId:doc.id, label:doc.label, excerpt:line});
 		}
 	}
-	for (const doc of documents) read(doc.content, doc.label);
-	// The ambiguity follows from two live connections or a replayable upstream
-	// ID meeting a uniqueness constraint. A database keyword alone is insufficient.
+	for (const doc of documents) read(doc.content, doc);
+	// These decisions follow from two live connections or a replayable upstream
+	// ID meeting a uniqueness constraint.
 	const fetching = /\b(?:fetch|read|retrieve|pull)\b[^.!?\n]*\bAPI\b/iu.test(wording);
 	const writing = /\b(?:save|write|store|insert|load)\b[^.!?\n]*\bpostgres(?:ql)?\b/iu.test(wording);
 	const endpoint = referenceFor(/\bGET\s+\//u);
 	const table = referenceFor(/\bCREATE\s+TABLE\b/iu);
 	if (fetching && writing && endpoint && table) {
-		const statements = [wording, ...documents.map(doc => doc.content)].flatMap(content =>
-			content.split(/(?:\r?\n|[.!]\s+)/u).map(s => s.trim().replace(/[.!]$/u, '')));
+		const statements = [{content:wording}, ...documents].flatMap(doc =>
+			doc.content.split(/\r?\n/u).flatMap(line => line.split(/[.!]\s+/u).map(sentence => ({
+				text: sentence.trim().replace(/[.!]$/u, ''),
+				citation: 'id' in doc ? {sourceId:doc.id, label:doc.label, excerpt:line} : undefined,
+			}))));
 		const key = referenceFor(/(?:^\s*"?id"?\s+[^,\n]*\bprimary key\b|\bprimary key\s*\(\s*"?id"?\s*\))/iu);
 		const replay = referenceFor(/\b(?:the )?same (?:[\w-]+ )?(?:ID|identifier) (?:may|can|will|sometimes) (?:appear again|recur|reappear)\b/iu);
 		if (key && replay) {
-			declare('Existing ID policy', replay, 'When an incoming ID already exists in PostgreSQL, what should the import do?');
-			const policy = fields.get('existing id policy')!;
-			for (const statement of statements) {
-				if (/^upsert(?: (?:orders|records|rows) by ID)?$/iu.test(statement) ||
-					/^update (?:the )?existing (?:row|record)s? by ID$/iu.test(statement)) policy.values.add('Update the existing row by id');
-				if (/^skip duplicate (?:IDs?|rows?)$/iu.test(statement)) policy.values.add('Skip duplicate IDs');
-				if (/^reject duplicate (?:IDs?|rows?)$/iu.test(statement)) policy.values.add('Reject duplicate IDs');
+			const policy = declare('Existing ID policy', replay, 'When an incoming ID already exists in PostgreSQL, what should the import do?');
+			for (const {text, citation} of statements) {
+				if (/^upsert(?: (?:orders|records|rows) by ID)?$/iu.test(text) ||
+					/^update (?:the )?existing (?:row|record)s? by ID$/iu.test(text)) recordValue(policy, 'Update the existing row by id', citation);
+				if (/^skip duplicate (?:IDs?|rows?)$/iu.test(text)) recordValue(policy, 'Skip duplicate IDs', citation);
+				if (/^reject duplicate (?:IDs?|rows?)$/iu.test(text)) recordValue(policy, 'Reject duplicate IDs', citation);
 			}
 		}
 		const hasRetry = /\bretr(?:y|ies)\b/iu.test(wording) && /\bconnection\b/iu.test(wording);
 		if (hasRetry) {
-			declare('Connection retry scope', endpoint, 'Which connection should be retried if it fails: the API, PostgreSQL, or both?',
+			const scope = declare('Connection retry scope', endpoint, 'Which connection should be retried if it fails: the API, PostgreSQL, or both?',
 				['API connection only', 'PostgreSQL connection only', 'Both connections']);
-			const scope = fields.get('connection retry scope')!;
-			for (const statement of statements) {
-				if (/^retry (?:only (?:the )?(?:API|HTTP) connection|(?:the )?(?:API|HTTP) connection only)$/iu.test(statement)) scope.values.add('API connection only');
-				if (/^retry (?:only (?:the )?(?:database|Postgres(?:QL)?) connection|(?:the )?(?:database|Postgres(?:QL)?) connection only)$/iu.test(statement)) scope.values.add('PostgreSQL connection only');
-				if (/^retry both connections$/iu.test(statement)) scope.values.add('Both connections');
+			for (const {text, citation} of statements) {
+				if (/^retry (?:only (?:the )?(?:API|HTTP) connection|(?:the )?(?:API|HTTP) connection only)$/iu.test(text)) recordValue(scope, 'API connection only', citation);
+				if (/^retry (?:only (?:the )?(?:database|Postgres(?:QL)?) connection|(?:the )?(?:database|Postgres(?:QL)?) connection only)$/iu.test(text)) recordValue(scope, 'PostgreSQL connection only', citation);
+				if (/^retry both connections$/iu.test(text)) recordValue(scope, 'Both connections', citation);
 			}
 		}
 	}
 	read(wording);
-	return [...fields.values()].flatMap(({field, open, prompt, choices, values}) => open && values.size !== 1
-		? [{field, prompt, choices, reference:open, alternatives:[...values].sort()}] : []);
+	const gaps: ContextGap[] = [];
+	const resolved: {field: string; candidate: ContextValue}[] = [];
+	for (const {field, open, prompt, choices, values} of fields.values()) {
+		if (!open && (field.toLowerCase() !== destinationField || !contextAction(field, wording))) continue;
+		const candidates = [...values.keys()].sort().map(value => ({value,
+			sources: values.get(value)!.sort((a, b) => a.sourceId.localeCompare(b.sourceId) || a.excerpt.localeCompare(b.excerpt)),
+		}));
+		if (candidates.length === 1) {
+			resolved.push({field, candidate:candidates[0]});
+		} else if (open || candidates.length) {
+			const reference = candidates.length > 1 && candidates.some(candidate => candidate.sources.length) ? {
+				label: open?.label ?? field,
+				excerpt: candidates.flatMap(candidate => candidate.sources.map(source => `[${source.label}] ${source.excerpt}`)).join('\n'),
+			} : open ?? {label:field, excerpt:candidates.map(candidate => candidate.value).join('\n')};
+			gaps.push({field, prompt, choices, reference, candidates, alternatives:candidates.map(candidate => candidate.value)});
+		}
+	}
+	return {gaps, resolved};
+}
+
+export function attachedContextGaps(wording: string, sources: readonly ContextSource[]): ContextGap[] {
+	return resolveAttachedContext(wording, sources).gaps;
 }
 
 export function includeContextSources(prompt: string, sources: readonly ContextSource[]): string {

@@ -1,14 +1,15 @@
-import type {ContextGap} from './context-sources';
+import { contextAction, type ContextGap, type resolveAttachedContext } from './context-sources';
 import { createHash, randomUUID } from 'node:crypto';
 import { clarificationQuestions } from './clarification';
 import { answerInput, answerText, isRecord, validateAnswer, type AnswerSpec, type AnswerValue, type Field, type FileAnswer } from './question-input';
-import { readPromptMapping, reviewFieldNames, type PromptMapping, type ReviewFields } from './prompt-mapping';
+import { readPromptMapping, reviewFieldNames, type ContextBinding, type PromptMapping, type ReviewFields } from './prompt-mapping';
 
 export const questionLimit = 7;
 export const recoveryLimit = 3;
 export const returnToInput = 'More detail is needed. Revise an answer or edit the wording to continue.';
 export type Reference = { label: string; excerpt: string };
-export type ApprovedEvidence = { relevance: 'match' | 'none' | 'unknown'; references: readonly Reference[]; gaps?: readonly ContextGap[] };
+export type ApprovedEvidence = { relevance: 'match' | 'none' | 'unknown'; references: readonly Reference[]; gaps?: readonly ContextGap[];
+	resolved?: ReturnType<typeof resolveAttachedContext>['resolved'] };
 export type Question = {
 	id: string; prompt: string; control: AnswerSpec; blocking: boolean; quotes: string[];
 	reference?: Reference; recovery?: true; replaces?: { start: number; end: number; choices?: Record<string, string>; inline?: true };
@@ -99,7 +100,7 @@ export function assessmentWording(history: ClarificationHistory) {
 		}
 		return start - delta;
 	}
-	return { wording: [wording, ...evidence].join('\n\n'), applied, sourceOffset };
+	return { wording: [wording, ...evidence].join('\n\n'), reviewed: wording, applied, sourceOffset };
 }
 
 function explicitQuestions(wording: string): Question[] {
@@ -173,6 +174,26 @@ function bundleQuestions(pool: Question[], slots: number): Question[] {
 		})) } }, ...pool.filter(question => question !== first && question !== second)];
 }
 
+function bindContext(reviewed: string, context: ApprovedEvidence, answered: readonly Step[]): ContextBinding[] {
+	const bindings: ContextBinding[] = [];
+	for (const {field, candidate} of context.resolved ?? []) {
+		const action = contextAction(field, reviewed);
+		if (action) bindings.push({...action, field, ...candidate});
+	}
+	for (const gap of context.gaps ?? []) {
+		const action = contextAction(gap.field, reviewed);
+		if (!action) continue;
+		const {id} = contextQuestion(gap);
+		const step = answered.find(item => item.question.id === id);
+		if (step?.response?.kind !== 'answered') continue;
+		const value = answerText(step.question.control, step.response.value);
+		bindings.push({...action, field:gap.field, value,
+			sources:gap.candidates.find(candidate => candidate.value === value)?.sources ?? [],
+			decision:{questionId:id, answer:value}});
+	}
+	return bindings;
+}
+
 type Assessment = Pick<StepThreeState, 'status' | 'mapping' | 'message' | 'severity' | 'total'>;
 export async function assessStepThree(history: ClarificationHistory, services: StepThreeServices, id: string,
 	signal: AbortSignal, seed: readonly { prompt: string; quotes: string[] }[] = []): Promise<Assessment> {
@@ -187,6 +208,8 @@ export async function assessStepThree(history: ClarificationHistory, services: S
 	if (history.mappingEdits?.wording === wording) mapping = saveStepThreeMapping(mapping, history.mappingEdits.fields);
 	const frame = mapping.frame;
 	const answered = history.path.filter(step => step.response !== undefined);
+	const bindings = bindContext(source.reviewed, context, answered);
+	if (bindings.length) mapping.frame = {...frame, bindings};
 	const slots = Math.max(questionLimit, frame.unresolved.length);
 	const originalQuestions = explicitQuestions(history.wording);
 	const seen = new Set(answered.flatMap(({ question }) => [question.id, ...(question.control.kind === 'fields' ? question.control.fields.map(field => field.id) : [])]));
@@ -223,7 +246,7 @@ export async function assessStepThree(history: ClarificationHistory, services: S
 	}
 	const answeredIds = new Set(answered.filter(step => step.response?.kind === 'answered').map(step => step.question.id));
 	if (frame.reviewFields?.unresolved) {
-		mapping.frame = {...frame, reviewFields: {...frame.reviewFields, unresolved: frame.reviewFields.unresolved.filter(prompt =>
+		mapping.frame = {...mapping.frame, reviewFields: {...frame.reviewFields, unresolved: frame.reviewFields.unresolved.filter(prompt =>
 			!inferred.some(question => question.prompt === prompt && answeredIds.has(question.id)))}};
 	}
 	const blockers = unique.filter(question => question.blocking && !answeredIds.has(question.id));
@@ -299,6 +322,6 @@ export function restoreClarification(value: unknown): ClarificationHistory | und
 }
 
 export function saveStepThreeMapping(mapping: StepThreeMapping, fields: unknown): StepThreeMapping {
-	const frame = readPromptMapping({ ...mapping.parsed, reviewFields: fields }, mapping.wording, mapping.frame.id, 'developer');
-	return { ...mapping, frame, editVersion: mapping.editVersion + 1 };
+	const {reviewFields} = readPromptMapping({ ...mapping.parsed, reviewFields: fields }, mapping.wording, mapping.frame.id, 'developer');
+	return { ...mapping, frame: {...mapping.frame, reviewFields}, editVersion: mapping.editVersion + 1 };
 }

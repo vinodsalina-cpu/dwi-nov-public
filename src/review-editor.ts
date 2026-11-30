@@ -154,8 +154,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			if (this.scratch && (!frame || frame.frame.id !== this.scratch.frameId || frame.editVersion !== this.scratch.editVersion)) this.scratch = undefined;
 			const preview = frame && workflow.composedPrompt('mapping');
 			const stepThreeMapping = state.clarification?.mapping;
-			const readyPreview = workflow.composedPrompt('ready');
-			return {...state, preview, readyPreview, clarificationSections: stepThreeMapping &&
+			return {...state, preview, clarificationSections: stepThreeMapping &&
 				mappingSections(stepThreeMapping.frame, stepThreeMapping.parsed, stepThreeMapping.wording),
 				tasks:taskLabels, modes:modalities, scratch:this.scratch?.value, sections: mapping && 'frame' in mapping
 				? reviewedSections(mapping, state.rewrite?.checkedWording ?? '') : undefined};
