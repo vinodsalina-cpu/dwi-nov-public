@@ -3,7 +3,7 @@ const {realpath} = require('node:fs/promises');
 const {setTimeout: delay} = require('node:timers/promises');
 const controls = require('../prototypes/formal-rewrite/examples.json');
 
-exports.run = async (report = console.log, {visible = false} = {}) => {
+exports.run = async (report = console.log, {visible = false, profile} = {}) => {
   const vscode = require('vscode');
   const extension = vscode.extensions.getExtension('dwi-nov.dwi-nov');
   const api = await extension.activate();
@@ -34,7 +34,7 @@ exports.run = async (report = console.log, {visible = false} = {}) => {
   const open = prompt => vscode.commands.executeCommand('dwi.projectContext.open', prompt);
   let record;
 
-  async function until(get, timeout = 30000) {
+  async function until(get, timeout = profile ? 180000 : 30000) {
     const end = Date.now() + timeout;
     while (Date.now() < end) {
       const value = get(api.getSnapshot());
@@ -75,6 +75,7 @@ exports.run = async (report = console.log, {visible = false} = {}) => {
     const prompt = {projectId:project, promptId:created.promptId};
     await open(prompt);
     if (files.length) await attach();
+    profile?.start(api);
     record.started = performance.now();
     send('edit', {text});
     send('review');
@@ -124,6 +125,7 @@ exports.run = async (report = console.log, {visible = false} = {}) => {
     assert.equal(violates(90, 'portal'), allFormats);
   }
   async function approveAndCopy(prompt) {
+    profile?.phase('approve-request');
     const initial = api.getSnapshot();
     const {text, proposalId, frameId, editVersion} = initial.finalPreview;
     assert.ok(text);
@@ -135,9 +137,11 @@ exports.run = async (report = console.log, {visible = false} = {}) => {
     const worker = api.readWorkerInput(current.version);
     assert.equal(worker.wording, text);
     assert.equal(current.finalPreview.text, text);
+    profile?.phase('worker-released');
     await vscode.commands.executeCommand('dwi.projectContext.copyFinal', prompt);
     assert.equal(await vscode.env.clipboard.readText(), text);
     record.elapsedMs = Math.round(performance.now() - record.started);
+    profile?.phase('approved-copy');
     const saved = await views.readPrompt(project, prompt.promptId);
     assert.equal(saved.value.agentReadyCopy, text);
     assert.equal(saved.value.agentReadyCopyCurrent, true);
@@ -190,14 +194,17 @@ exports.run = async (report = console.log, {visible = false} = {}) => {
       report('Visible approved and reopened', JSON.stringify({text}));
     });
   } else {
-    for (const [name,text,files,expected,allFormats] of [
+    const cases = [
       ['approved notes',wording,[note],confirmDate,false],
       ['all delivery formats',universal,[note],confirmDate,true],
       ['paraphrased action',paraphrased,[schedule],sendSchedule,false],
       ['readable notes without action',wording,[noAction],confirmDate,false],
       ['conflict, date first',wording,[note,schedule],confirmDate,false],
       ['conflict, schedule first',wording,[schedule,note],sendSchedule,false],
-    ]) {
+    ];
+    const selected = profile ? Array.from({length:profile.runs}, () => cases[0]) : cases;
+    for (const [name,text,files,expected,allFormats] of selected) {
+      if (profile) await profile.beforeCase(extension);
       await runCase(name, async () => {
         const {prompt,state} = await start(name,text,files);
         observation(state);
@@ -236,6 +243,11 @@ exports.run = async (report = console.log, {visible = false} = {}) => {
           assert.fail('workflow did not produce a final prompt');
         }
       });
+      if (profile) await profile.afterCase(record);
+    }
+    if (profile) {
+      assert.deepEqual(failures, [], 'approved-notes profile failures');
+      return;
     }
     await runCase('unavailable required source and optional glossary', async () => {
       const {prompt,state} = await start('Source restoration',wording,[note,glossary]);
