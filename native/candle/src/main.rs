@@ -145,8 +145,8 @@ fn handle(
     worker: &mut Worker,
     leases: &mut Vec<TcpStream>,
 ) -> Result<()> {
-    // Winsock inherits the listener's nonblocking mode. Handshake reads use the timeout below.
-    #[cfg(windows)]
+    // Accepted sockets can inherit nonblocking mode on macOS and Windows.
+    // The handshake uses blocking reads with a timeout on every platform.
     stream.set_nonblocking(false)?;
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
