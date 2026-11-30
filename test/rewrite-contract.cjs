@@ -415,3 +415,31 @@ test('Harper leaves intentional quoted misspellings alone and still checks nearb
 		assert.ok(findings.some(f => f.kind === 'Spelling' && f.start === outside));
 	} finally { await harper.dispose(); }
 });
+
+
+test('a saved rewrite retains its protected quote and exact copy provenance', async t => {
+	const quoted = "'pasword required'";
+	const original = 'Please fix the message that says ' + quoted + '.';
+	const s = session(t, original);
+	const run = s.start();
+	const source = run.input.source;
+	const first = source.text.indexOf(quoted);
+	run.resolve({...envelope(run.input), kind:'proposal', edits:[{
+		id:'formal', kind:'replace', range:sourceRange(source, 0, original.length),
+		content:[{kind:'text', text:'Correct the message that says '},
+			{kind:'copy', range:sourceRange(source, first, first + quoted.length)}, {kind:'text', text:'.'}],
+	}]});
+	await tick();
+	await s.checked();
+	const checkpoint = JSON.parse(JSON.stringify(s.flow.exportCheckpoint()));
+	const reopened = new ReviewWorkflow({
+		harper() { throw Error('Reload should reuse the saved wording review'); },
+		rewrite() { throw Error('Reload should not rerun the model'); },
+	});
+	t.after(() => reopened.cancel());
+	assert.equal(reopened.restoreCheckpoint(checkpoint), true);
+	assert.equal(reopened.snapshot.rewrite.proposed, 'Correct the message that says ' + quoted + '.');
+	assert.deepEqual(reopened.snapshot.rewrite.result.provenance, s.flow.snapshot.rewrite.result.provenance);
+	checkpoint.proposal.source.protectedLiterals[0].start += 1;
+	assert.equal(reopened.restoreCheckpoint(checkpoint), false);
+});

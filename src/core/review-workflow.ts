@@ -10,7 +10,7 @@ import { rewriteFormal } from './formal-rewrite';
 import { QwenRewriteError } from './qwen-rewrite';
 import { mapPrompt, readPromptMapping, taskLabel, taskLabels, type PromptMapping } from './prompt-mapping';
 import { RequestReview, type DraftSnapshot, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
-import { applyEditResult, createEditRequest, createSourceSnapshot, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceSnapshot } from './edit-contract';
+import { applyEditResult, createEditRequest, createSourceSnapshot, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceInput, type SourceSnapshot } from './edit-contract';
 import { createRewriteRequest } from './rewrite-request';
 import { attachedContextGaps, attachedContextReferences, includeContextSources, type ContextSource } from './context-sources';
 import { answerInput, validateAnswer, type FileAnswer } from './question-input';
@@ -68,7 +68,7 @@ function validTags(value: unknown): value is DraftTags {
 		(value.criticality === undefined || value.criticality === 'low' || value.criticality === 'medium' || value.criticality === 'high');
 }
 type SavedBranch = { tags?: DraftTags; timeline: DraftTimeline; stage: Exclude<Stage, ActiveJob>; title: string; copyKey?: string; input?: string; batch?: ReviewBatch; proposalBase?: DraftTimeline };
-type ProposalCheckpoint = Readonly<{ source: {id: string; revision: number; text: string}; envelope: unknown; reviewBase: DraftTimeline;
+type ProposalCheckpoint = Readonly<{ source: Pick<SourceInput, 'id' | 'revision' | 'text' | 'protectedLiterals'>; envelope: unknown; reviewBase: DraftTimeline;
 	previousWordings: readonly string[]; proposed: string; checkedWording?: string; review: {wording: string; status: 'ready' | 'failed'; groups: Checked['groups']};
 	confirmed?: string; confirmationKind?: 'proposal' | 'source' | 'edited'; mapping?: {wording: string; parsed: PromptMapping; frame: PromptMapping; answers?: Answer[]; editVersion: number} }>;
 
@@ -306,7 +306,12 @@ export class ReviewWorkflow {
 		const proposal = stage.rewrite;
 		const mapping = this.sessionMappings.get(proposal.result);
 		const review = proposal.review.status === 'checking' ? { ...proposal.review, status: 'failed' as const } : proposal.review;
-		return { source: {id: proposal.source.id, revision: proposal.source.revision, text: proposal.source.text}, envelope: {
+		const offsets = new Map(proposal.source.boundaries.map(boundary => [boundary.id, boundary.offset]));
+		const protectedLiterals = proposal.source.protectedLiterals.map(({id, kind, range}) => ({
+			id, kind, start:offsets.get(range.start)!, end:offsets.get(range.end)!,
+		}));
+		return { source: {id: proposal.source.id, revision: proposal.source.revision, text: proposal.source.text,
+			...(protectedLiterals.length && {protectedLiterals})}, envelope: {
 			schemaVersion: 1, jobId: proposal.result.jobId, source: sourceRef(proposal.source),
 			...(proposal.result.kind === 'proposal' ? {kind: 'proposal', edits: proposal.result.edits} : {kind: 'unchanged'}),
 			...(proposal.result.obligations && {obligations: proposal.result.obligations}) },
@@ -329,7 +334,9 @@ export class ReviewWorkflow {
 			!record(saved.review) || typeof saved.review.wording !== 'string' || !['ready', 'failed'].includes(String(saved.review.status)) ||
 			!Array.isArray(saved.review.groups) || (saved.checkedWording !== undefined && typeof saved.checkedWording !== 'string') ||
 			(saved.confirmed !== undefined && (typeof saved.confirmed !== 'string' || !['proposal','source','edited'].includes(String(saved.confirmationKind))))) return;
-		const source = createSourceSnapshot({id: saved.source.id, revision: saved.source.revision, text: saved.source.text});
+		if (saved.source.protectedLiterals !== undefined && !Array.isArray(saved.source.protectedLiterals)) return;
+		const source = createSourceSnapshot({id: saved.source.id, revision: saved.source.revision, text: saved.source.text,
+			protectedLiterals: saved.source.protectedLiterals});
 		const envelope = saved.envelope;
 		if (!record(envelope) || typeof envelope.jobId !== 'string' || !envelope.jobId.length) return;
 		const request = createEditRequest(source, envelope.jobId);
