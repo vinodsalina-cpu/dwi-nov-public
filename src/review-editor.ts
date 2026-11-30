@@ -70,6 +70,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			this.clarificationResources = new ClarificationResources(workflow);
 		}
 	}
+	private copying = false;
 	private scratch?: {frameId: string; editVersion: number; value: unknown};
 	private route: {page: PanelPage; id?: string; key?: SettingKey; resume?: boolean} = {page: 'draft'};
 	private inTree = false;
@@ -109,7 +110,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		let recentsRequest = 0;
 		let recentPrompts: RecentPrompt[] = [];
 		let recentActionPending = false;
-		let copying = false;
+		let dirtyFinalVersion: number | undefined;
 		let previewGeneration = 0;
 		let staged = this.parkedInput;
 		this.parkedInput = undefined;
@@ -152,9 +153,8 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			const mapping = state.mapping;
 			const frame = mapping && 'frame' in mapping ? mapping : undefined;
 			if (this.scratch && (!frame || frame.frame.id !== this.scratch.frameId || frame.editVersion !== this.scratch.editVersion)) this.scratch = undefined;
-			const preview = frame && workflow.composedPrompt('mapping');
 			const stepThreeMapping = state.clarification?.mapping;
-			return {...state, preview, clarificationSections: stepThreeMapping &&
+			return {...state, clarificationSections: stepThreeMapping &&
 				mappingSections(stepThreeMapping.frame, stepThreeMapping.parsed, stepThreeMapping.wording),
 				tasks:taskLabels, modes:modalities, scratch:this.scratch?.value, sections: mapping && 'frame' in mapping
 				? reviewedSections(mapping, state.rewrite?.checkedWording ?? '') : undefined};
@@ -290,29 +290,36 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 					this.scratch = {frameId:mapping.frame.id, editVersion:mapping.editVersion, value};
 				return;
 			}
-			if (message.type === 'copy-prompt' || message.type === 'copy-ready-prompt') {
-				if (copying || this.route.page !== 'draft') return;
-				const state = sidebarSnapshot();
-				const ready = message.type === 'copy-ready-prompt';
-				const result = {type: 'copy-result', version: message.version, ready};
-				let text: string | undefined;
-				if (state.version === message.version && state.rewrite?.id === message.proposalId) {
-					const mapping = state.clarification?.mapping;
-					if (ready && state.clarification?.status === 'ready' && mapping && mapping.frame.id === message.frameId && mapping.editVersion === message.editVersion) {
-						text = state.readyPreview?.text;
-					} else if (!ready && state.mappingId === message.mappingId) text = state.preview?.text;
-				}
-				if (!text?.trim()) { post({...result, ok: false, stale: true}); return; }
-				copying = true;
-				try {
-					let saved: boolean | undefined;
-					try { saved = await panels?.saveAgentReadyCopy(text, state.version); }
-					catch { post({...result, ok: false, saveFailed: true}); return; }
-					try { await vscode.env.clipboard.writeText(text); post({...result, ok: true, saved}); }
-					catch { post({...result, ok: false, saved}); }
-				} finally { copying = false; }
+			if (message.type === 'final-edit-state') {
+				if (message.version === workflow.snapshot.version) dirtyFinalVersion = message.dirty === true ? message.version : undefined;
 				return;
 			}
+			if (message.type === 'copy-prompt') {
+				const result = {type:'copy-result', version:message.version, requestId:message.requestId};
+				if (this.copying || this.route.page !== 'draft') {
+					post({...result, ok:false, busy:this.copying});
+					return;
+				}
+				const final = workflow.currentFinalPrompt(message);
+				if (!final?.text || dirtyFinalVersion === final.version || this.scratch?.frameId === final.frameId) {
+					post({...result, ok:false, stale:true});
+					return;
+				}
+				this.copying = true;
+				try {
+					let saved: boolean | undefined;
+					try { saved = await panels?.saveAgentReadyCopy(final.text, final.version); }
+					catch { post({...result, ok:false, saveFailed:true}); return; }
+					if (disposed || !workflow.currentFinalPrompt(message)) {
+						post({...result, ok:false, saved, stale:true});
+						return;
+					}
+					try { await vscode.env.clipboard.writeText(final.text); post({...result, ok:true, saved}); }
+					catch { post({...result, ok:false, saved}); }
+				} finally { this.copying = false; }
+				return;
+			}
+
 			if (message.type === 'action-list' || message.type === 'drop-wording-action') {
 				const { side, token, wording } = message;
 				if ((side !== 'undo' && side !== 'redo') || !Number.isSafeInteger(token)) return;
@@ -376,7 +383,9 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 				const result = message.type === 'archive-input' ?
 					(staged && staged.branch === workflow.branchId && staged.base === workflow.submittedInput && staged.id === message.previewId ?
 						workflow.archiveAndReview(staged.flow, message.text, message.key, message.version, message.revision) : { status: 'stale' }) :
-					workflow.dispatch(message);
+					message.type === 'confirm-rewrite' && 'frameId' in message &&
+						(this.route.page !== 'draft' || this.copying || dirtyFinalVersion === message.version || this.scratch?.frameId === message.frameId)
+						? {status:'blocked'} : workflow.dispatch(message);
 				post({ type: 'snapshot', ...sidebarSnapshot(), requestId, ...result, ...(message.type === 'sync' && this.panels && {panel: {...this.route, settings: this.panels.settings()}}) });
 				if (message.type === 'submit-clarification' && result.status === 'accepted' && typeof message.questionId === 'string') {
 					void this.clarificationResources?.close(branch, message.questionId).catch(() => {});
@@ -474,7 +483,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 				<button id="step-1" type="button" aria-label="Step 1: Input" data-step-name="Input" aria-current="step">1</button>
 				<button id="step-2" type="button" aria-label="Step 2: Suggested edits" data-step-name="Suggested edits" hidden>2</button>
 				<button id="step-3" type="button" aria-label="Step 3: Rewrite" data-step-name="Rewrite" hidden>3</button>
-				<button id="step-4" type="button" aria-label="Step 4: Mapping check" data-step-name="Mapping check" hidden>4</button>
+				<button id="step-4" type="button" aria-label="Step 4: Final prompt" data-step-name="Final prompt" hidden>4</button>
 			</nav>
 			<div class="source-pane">
 				<header class="editor-bar">
@@ -554,11 +563,11 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 					<button class="subtle" id="check-mapping" type="button" hidden>Next</button>
 					<button class="subtle" id="mapping-back" type="button" hidden>Back to revise</button>
 					<button id="copy-prompt" type="button" hidden>Copy prompt</button>
-					<button id="copy-ready-prompt" type="button" hidden>Copy prompt</button>
+					<button id="approve-for-worker" class="primary" type="button" hidden>Approve for worker</button>
 					<button class="subtle" id="retry-mapping" type="button" hidden>Retry check</button>
 				</div>
 			</footer>
-			<p id="copy-ready-status" role="status" hidden></p>
+			<p id="final-status" role="status" hidden></p>
 		</div>
 		<section id="info-panel" class="popover" popover="auto" aria-label="Draft information">
 			<dl><dt>Step</dt><dd id="info-step"></dd><dt>Variant</dt><dd id="info-variant"></dd>

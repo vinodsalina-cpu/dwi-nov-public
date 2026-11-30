@@ -58,5 +58,4 @@
 #recents-summary dt { margin-block-start: 10px; font-weight: 600; }
 #recents-summary dd { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 #recents-summary form { display: flex; justify-content: end; margin-block-start: 12px; }
-#copy-ready-prompt { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
-#copy-ready-status { color: var(--muted); }
+#final-status { color: var(--muted); }

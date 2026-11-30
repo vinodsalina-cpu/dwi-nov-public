@@ -55,7 +55,7 @@
 	let inputCheck;
 	let previewId = 0;
 	let archiveRequest;
-	let readyCopyVersion, readyCopyResult;
+	let reportedFinalEdit;
 	const tags = createDraftTags({editor, stagedInput, snapshot: () => snapshot,
 		busy: () => !!pending || localBase !== undefined, save: value => send('set-draft-tags', {tags: value, previous: snapshot.tags ?? {}, stepId: snapshot.stepIds[0]})});
 	const visibleEditor = () => [editor, source, stagedInput, rewriteText].find(field => !field.hidden);
@@ -63,19 +63,9 @@
 	// Textareas normalize CRLF on read. Until an input event, keep the host's exact string.
 	const displayedWording = () => snapshot?.rewrite?.confirmed ?? currentWording()?.wording ??
 		snapshot?.clarification?.wording ?? snapshot?.rewrite?.checkedWording ?? snapshot?.rewrite?.proposed ?? '';
-	const readyToCopy = () => pageStep === 3 && snapshot?.clarification?.status === 'ready' &&
-		snapshot.clarification.mapping && snapshot.clarification.wording === displayedWording();
-	$('copy-ready-prompt').addEventListener('click', () => {
-		if (!readyToCopy() || pending || reviewTree.editing() || readyCopyVersion !== undefined) return;
-		const {frame, editVersion} = snapshot.clarification.mapping;
-		readyCopyVersion = snapshot.version; readyCopyResult = undefined;
-		vscode.postMessage({type: 'copy-ready-prompt', version: snapshot.version,
-			proposalId: snapshot.rewrite?.id, frameId: frame.id, editVersion});
-		render();
-	});
 	let previewRequested = pageStep === 4;
-	const updateMapping = createMappingEditor({postMessage(message) {
-		if (['save-mapping','answer-question','resolve-prompt-conflict'].includes(message.type)) send(message.type, message);
+	const finalScreen = createMappingEditor({postMessage(message) {
+		if (['save-mapping','answer-question','resolve-prompt-conflict','confirm-rewrite'].includes(message.type)) send(message.type, message);
 		else vscode.postMessage(message);
 	}});
 	const clarification = createClarificationView({
@@ -411,7 +401,15 @@
 		if (source.getAttribute('contenteditable') !== editable) source.setAttribute('contenteditable', editable);
 		const checkingWording = snapshot?.rewrite?.review.status === 'checking';
 		$('check-mapping').disabled = blocked || reviewTree.editing() || snapshot?.phase !== 'proposal' || checkingWording || !displayedWording().trim() ||
-			(snapshot?.clarificationEnabled && !snapshot?.clarification?.mapping);
+			(snapshot?.clarificationEnabled && snapshot?.clarification?.status !== 'ready');
+		const writing = reviewTree.editing();
+		const dirty = writing || localBase !== undefined || (snapshot?.clarificationEnabled && !!currentWording() &&
+			displayedWording() !== snapshot?.clarification?.wording && displayedWording() !== snapshot?.rewrite?.review.wording);
+		if (snapshot && (dirty && pageStep >= 3 ? reportedFinalEdit !== snapshot.version : reportedFinalEdit !== undefined)) {
+			reportedFinalEdit = dirty && pageStep >= 3 ? snapshot.version : undefined;
+			vscode.postMessage({type:'final-edit-state', version:snapshot.version, dirty:reportedFinalEdit !== undefined});
+		}
+		finalScreen.render(pageStep === 4, blocked || dirty);
 		$('mapping-back').disabled = $('retry-mapping').disabled = blocked;
 
 		$('approvals').inert = $('branches').inert = blocked;
@@ -518,22 +516,25 @@
 	}
 	function selectStep(step) {
 		if (!snapshot || step > reached || pending || composing || localBase !== undefined) return;
-		if (step < 4 && snapshot.mapping) return send('back-from-mapping', {proposalId: snapshot.rewrite.id, backStep: step});
+		if (step < 4 && pageStep === 4 && snapshot.phase === 'confirmed')
+			return send('revise-final-prompt', {proposalId:snapshot.rewrite.id, backStep:step});
+		if (step < 4 && snapshot.mapping && snapshot.phase === 'proposal') return send('back-from-mapping', {proposalId: snapshot.rewrite.id, backStep: step});
 		pageStep = step;
 		closeIssue();
 		render();
-		$('step-' + step).focus();
+		if (step === 4) finalScreen.focus();
+		else $('step-' + step).focus();
 	}
 	for (const step of [1, 2, 3, 4]) $('step-' + step).addEventListener('click', () => selectStep(step));
 
 
 	function render() {
 		const { phase, batch, rewrite, history, mapping } = snapshot;
-		const last = mapping && previewRequested ? 4 : rewrite || snapshot.clarification ? 3 : batch?.expanded || ['ready','harper-reviewed','checking-harper','rewriting'].includes(phase) ? 2 : 1;
+		const last = (mapping || snapshot.finalPreview) && previewRequested ? 4 : rewrite || snapshot.clarification ? 3 : batch?.expanded || ['ready','harper-reviewed','checking-harper','rewriting'].includes(phase) ? 2 : 1;
 		const switched = history.activeBranch !== viewedBranch;
 		const advance = reached !== undefined && last > reached && pageStep === reached;
 		if (switched || advance) pageStep = last;
-		if (!mapping && !pending) previewRequested = false;
+		if (!mapping && !snapshot.finalPreview && !pending) previewRequested = false;
 		pageStep = Math.min(pageStep, last);
 		if (switched) inputCheck = undefined;
 		viewedBranch = history.activeBranch;
@@ -551,7 +552,6 @@
 		tags.render(pageStep === 1);
 		document.querySelector('.workbench').classList.toggle('step-three', pageStep >= 3);
 		mappingReview.hidden = pageStep !== 4;
-		$('copy-prompt').hidden = pageStep !== 4 || !snapshot.preview || !$('clarify').hidden || snapshot.preview.text === undefined;
 		$('tools').hidden = $('draft-info').hidden = pageStep >= 3;
 		const working = inputVersions[viewedBranch];
 		if (revisitingInput()) {
@@ -560,17 +560,7 @@
 			if (editingInput() && (!inputCheck || inputCheck.text !== text)) stageInput();
 		}
 		reviewTree.render(snapshot, pageStep === 3, !!pending);
-		const readyCopy = $('copy-ready-prompt'), copyStatus = $('copy-ready-status');
-		if (readyCopyVersion !== snapshot.version) readyCopyVersion = undefined;
-		readyCopy.hidden = !readyToCopy();
-		readyCopy.disabled = !snapshot.readyPreview?.text || !!pending || reviewTree.editing() || readyCopyVersion !== undefined;
-		copyStatus.hidden = readyCopy.hidden || (!snapshot.readyPreview?.message && readyCopyResult?.version !== snapshot.version);
-		if (!copyStatus.hidden) {
-			const {ok, saved, saveFailed, stale} = readyCopyResult ?? {};
-			copyStatus.textContent = snapshot.readyPreview?.message ?? (ok ? (saved ? 'Saved and copied.' : 'Copied.')
-				: saved ? 'Saved. Clipboard copy failed.' : saveFailed ? 'Could not save the prompt.'
-					: stale ? 'The prompt changed. Review it before copying again.' : 'Could not copy the prompt.');
-		}
+
 		if (rewrite) {
 			const local = currentWording();
 			if (local && local.wording === rewrite.confirmed) removeWording(local);
@@ -581,7 +571,7 @@
 		$('review').hidden = pageStep > 2;
 		$('review').title = pageStep === 2 ? 'Rewrite reviewed wording to formal prose' : 'Review suggested edits';
 		$('check-mapping').hidden = pageStep !== 3 || phase !== 'proposal' ||
-			(snapshot.clarificationEnabled && !snapshot.clarification?.mapping);
+			(snapshot.clarificationEnabled && snapshot.clarification?.status !== 'ready');
 		$('mapping-back').hidden = pageStep !== 4;
 		$('retry-mapping').hidden = pageStep !== 4 || mapping?.status !== 'failed';
 		$('retry').hidden = pageStep === 2 || (editingInput() ? inputCheck?.entryStatus !== 'failed' :
@@ -608,7 +598,10 @@
 		historyPanel();
 		controls();
 		rememberPendingDraft();
-		if (advance && modules.isDraft()) $('step-' + pageStep).focus();
+		if (advance && modules.isDraft()) {
+			if (pageStep === 4) finalScreen.focus();
+			else $('step-' + pageStep).focus();
+		}
 		if (returnToFlag && !pending && batch?.status !== 'checking') {
 			if (returnToFlag.branch === viewedBranch && returnToFlag.text === snapshot.text && pageStep === 2 &&
 				(document.activeElement === document.body || panel.contains(document.activeElement) || source.contains(document.activeElement))) {
@@ -668,14 +661,7 @@
 			}
 			return;
 		}
-		if (data?.type === 'copy-result') {
-			if (data.ready) {
-				if (data.version === readyCopyVersion) {
-					readyCopyVersion = undefined; readyCopyResult = data; render();
-				}
-			} else updateMapping(data);
-			return;
-		}
+		if (data?.type === 'copy-result') { finalScreen.copyResult(data); return; }
 		if (data?.type === 'input-highlights') { reviewTree.highlights(data); return; }
 		if (data?.type === 'clarification-files' || data?.type === 'clarification-resource-error') { clarification.receive(data); return; }
 		if (data?.type === 'input-preview') {
@@ -714,12 +700,9 @@
 				}
 			}
 		}
-		updateMapping({...snapshot, summary:snapshot.sections,
+		finalScreen.update({...snapshot, summary:snapshot.sections ?? snapshot.clarificationSections,
 			proposalId:snapshot.rewrite?.id, wording:snapshot.rewrite?.checkedWording,
 			result:action && ['save-mapping','answer-question','resolve-prompt-conflict'].includes(action.type) ? data : undefined});
-		if (action?.type === 'resolve-prompt-conflict' && data.status === 'accepted' && pageStep === 4) {
-			($('conflict-choices').querySelector('button') ?? $('copy-prompt')).focus();
-		}
 		if (recoveredDraft !== undefined) {
 			editor.value = recoveredDraft;
 			recoveredDraft = undefined;
@@ -756,11 +739,13 @@
 			delete inputVersions[viewedBranch];
 			inputCheck = undefined;
 		}
-		if (data.status === 'accepted' && action?.type === 'back-from-mapping' && !snapshot.mapping) pageStep = action.backStep ?? 3;
+		if (data.status === 'accepted' && (action?.type === 'revise-final-prompt' ||
+			action?.type === 'back-from-mapping' && !snapshot.mapping)) pageStep = action.backStep ?? 3;
 		if (!composing && localBase === undefined && editor.value !== snapshot.text) editor.value = snapshot.text;
 		flushDraft();
 		rememberPendingDraft();
 		render();
+		if (action?.type === 'resolve-prompt-conflict' && data.status === 'accepted' && pageStep === 4) finalScreen.focus();
 		if (data.status === 'accepted' && ['restore', 'open-branch', 'open-copy'].includes(action?.type)) {
 			visibleEditor()?.focus();
 		}
@@ -1001,8 +986,9 @@
 	$('check-mapping').addEventListener('click', () => {
 		if ($('check-mapping').disabled) return;
 		previewRequested = true;
-		if (snapshot.mapping && snapshot.rewrite.checkedWording === displayedWording() && snapshot.mapping.status !== 'failed') {
-			pageStep = 4; render(); return;
+		if ((snapshot.clarification?.status === 'ready' && snapshot.clarification.wording === displayedWording()) ||
+			snapshot.mapping && snapshot.rewrite.checkedWording === displayedWording() && snapshot.mapping.status !== 'failed') {
+			pageStep = 4; render(); finalScreen.focus(); return;
 		}
 		send('check-mapping', {proposalId: snapshot.rewrite.id, wording: displayedWording()});
 	});

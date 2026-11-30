@@ -28,7 +28,7 @@ function activateExtension(clarifications = false) {
 			update: async (key,value) => { config.set(key,value); changed?.({affectsConfiguration:()=>true}); } }),
 			onDidChangeConfiguration(fn) { changed=fn; return disposable; },
 			registerTextDocumentContentProvider() { return disposable; } },
-		env: {clipboard:{writeText: async text => { clipboard = text; }}}, ConfigurationTarget: {Global:1},
+		env: {clipboard:{writeText: async text => { if (parse.clipboardError) throw Error('clipboard unavailable'); clipboard = text; }}}, ConfigurationTarget: {Global:1},
 		TreeItem: class { constructor(label,collapsibleState) { Object.assign(this,{label,collapsibleState}); } },
 		TreeItemCollapsibleState: {Expanded:2,Collapsed:1,None:0},
 		QuickPickItemKind: {Separator:-1},
@@ -60,8 +60,9 @@ function activateExtension(clarifications = false) {
 		return require('../out/core/prompt-mapping').readPromptMapping({root_intent: 'OTHER', task_intents: ['OTHER'],
 			actions: [wording], scope: [], constraints: [], evidence: [wording], unresolved: parse.questions ?? [], needs_context: !!parse.questions?.length}, wording, id, 'parser');
 	};
+	const {localServices} = require('../out/core/review-workflow');
 	const worker = extension.activateReview({ extensionUri: {fsPath:path.resolve(__dirname, '..')}, globalStorageUri:{fsPath:storage}, subscriptions },
-		{...require('../out/core/review-workflow').localServices,
+		{...localServices, harper: (draft, signal) => parse.harper ? parse.harper(draft, signal) : localServices.harper(draft, signal),
 			rewrite: async request => parse.rewrite?.(request) ?? {...envelope(request), kind:'unchanged'}, mapPrompt, ...(clarifications && {stepThree:{map:mapPrompt}})});
 	return { provider, worker, tree, parse, config, contexts, commands, storage, search, get clipboard() {return clipboard;},
 		async dispose() { for (const item of subscriptions) item.dispose(); await extension.deactivate(); fs.rmSync(storage,{recursive:true,force:true}); } };
@@ -396,7 +397,7 @@ module.exports = async function verifySidebar() {
 		await ensure(() => panel.snapshot.notice?.includes('Could not reach local Qwen'), 'mandatory rewrite failure is visible');
 		assert.equal(panel.el('step-2').getAttribute('aria-current'), 'step');
 		assert.equal(panel.snapshot.rewrite, undefined);
-		assert.equal(panel.el('copy-ready-prompt').hidden, true);
+		assert.equal(panel.el('copy-prompt').hidden, true);
 		click('step-3');
 		assert.equal(panel.el('step-2').getAttribute('aria-current'), 'step');
 		click('review');
@@ -904,6 +905,9 @@ module.exports = async function verifySidebar() {
 			click('check-mapping');
 			await ensure(() => panel.snapshot.mapping?.status === 'mapped', 'map exact proposal');
 			assert.equal(panel.snapshot.rewrite.checkedWording, modelWording);
+			assert.equal(panel.el('original').textContent, modelWording);
+			click('copy-prompt');
+			await ensure(() => extension.clipboard === modelWording, 'copy preserves whitespace and CRLF');
 			assert.equal(worker.readWorkerInput(panel.snapshot.version), undefined);
 			click('mapping-back'); await ensure(() => !panel.snapshot.mapping, 'return to proposal');
 		}
@@ -923,9 +927,103 @@ module.exports = async function verifySidebar() {
 		clarificationPanel.type(text);
 		await waitFor(() => clarificationPanel.snapshot.canNext, 'Step 3 test wording');
 		clarificationPanel.fire('review', 'click');
-		await waitFor(() => !clarificationPanel.el('copy-ready-prompt').hidden, 'agent-ready copy action');
-		clarificationPanel.fire('copy-ready-prompt', 'click');
-		await waitFor(() => ready.clipboard === text, 'copy exact agent-ready wording');
+		await waitFor(() => clarificationPanel.snapshot.clarification?.status === 'ready', 'reviewed wording is ready');
+		clarificationPanel.fire('check-mapping', 'click');
+		await waitFor(() => !clarificationPanel.el('mapping-review').hidden, 'final prompt preview');
+		assert.equal(clarificationPanel.el('original').textContent, text);
+		assert.equal(clarificationPanel.snapshot.mapping, undefined, 'ready Step 3 needs no second mapping');
+		assert.equal(clarificationPanel.el('review-details').hasAttribute('open'), false);
+		const click = id => { clarificationPanel.fire(id, 'click'); clarificationPanel.flush(); };
+		const status = value => clarificationPanel.el('final-status').textContent.includes(value);
+		click('copy-prompt');
+		await waitFor(() => ready.clipboard === text && status('Copied.'), 'copy exact Scratch wording');
+		assert.equal(ready.worker.readWorkerInput(clarificationPanel.snapshot.version), undefined);
+
+		// Exercise the provider's real save/clipboard sequencing with injected side effects.
+		let saved = 'saved sentinel', saves = 0, releaseSave, failSave = true;
+		ready.provider.panels.saveAgentReadyCopy = async value => {
+			saves++;
+			if (failSave) throw Error('save unavailable');
+			if (releaseSave === null) await new Promise(resolve => { releaseSave = resolve; });
+			saved = value;
+			return true;
+		};
+		click('copy-prompt');
+		await waitFor(() => status('Could not save'), 'save failure is visible');
+		assert.equal(saved, 'saved sentinel');
+		failSave = false;
+		ready.parse.clipboardError = true;
+		click('copy-prompt');
+		await waitFor(() => status('Saved. Clipboard copy failed.'), 'clipboard failure after a successful save');
+		assert.equal(saved, text);
+		ready.parse.clipboardError = false;
+
+		releaseSave = null;
+		click('copy-prompt'); click('copy-prompt');
+		assert.equal(saves, 3, 'duplicate click only starts one save');
+		const old = clarificationPanel.snapshot.finalPreview;
+		const copy = {type:'copy-prompt', requestId:100, ...old};
+		const approval = {type:'confirm-rewrite', requestId:101, ...old};
+		releaseSave(); await waitFor(() => status('Saved and copied.'), 'copy completes without approval');
+		assert.equal(ready.worker.readWorkerInput(old.version), undefined);
+		const oldAcknowledgement = clarificationPanel.delivered.findLast(message =>
+			message.type === 'copy-result' && message.ok && message.version === old.version);
+		assert.ok(oldAcknowledgement);
+
+		click('mapping-back');
+		assert.equal(clarificationPanel.el('step-3').getAttribute('aria-current'), 'step');
+		const tree = clarificationPanel.el('tree-mappings');
+		if (tree.hidden) click('mappings-node');
+		click('node-objective');
+		[...tree.querySelectorAll('button')].find(button => button.textContent === 'Edit').click();
+		clarificationPanel.flush();
+		await clarificationPanel.hostReceive(copy);
+		await clarificationPanel.hostReceive(approval);
+		clarificationPanel.flush();
+		assert.equal(saves, 3, 'dirty mapping blocks copy');
+		assert.equal(ready.worker.readWorkerInput(old.version), undefined, 'dirty mapping blocks approval');
+		const field = tree.querySelector('textarea[aria-label="Objective"]');
+		field.value = text + ' Keep the examples.';
+		field.dispatchEvent(new field.ownerDocument.defaultView.Event('input', {bubbles:true}));
+		[...tree.querySelectorAll('button')].find(button => button.textContent === 'Done').click();
+		await waitFor(() => clarificationPanel.snapshot.finalPreview?.text?.includes('Keep the examples.'), 'changed mapping ready');
+		click('check-mapping');
+		assert.ok(!status('Saved and copied.'), 'no previous revision copy feedback');
+		const clipboard = ready.clipboard;
+		await clarificationPanel.hostReceive(copy);
+		await clarificationPanel.hostReceive(approval);
+		clarificationPanel.flush();
+		assert.equal(saves, 3, 'stale copy leaves the saved final alone');
+		assert.equal(saved, text);
+		assert.equal(ready.clipboard, clipboard);
+		assert.equal(ready.worker.readWorkerInput(clarificationPanel.snapshot.version), undefined);
+		clarificationPanel.incoming.push(oldAcknowledgement); clarificationPanel.flush();
+		assert.ok(!status('Saved and copied.'), 'stale acknowledgement cannot mark the new result copied');
+
+		const displayed = clarificationPanel.el('original').textContent;
+		click('copy-prompt');
+		await waitFor(() => saved === displayed && ready.clipboard === displayed, 'saved final and clipboard equal preview');
+		assert.equal(ready.worker.readWorkerInput(clarificationPanel.snapshot.version), undefined);
+		assert.equal(clarificationPanel.el('approve-for-worker').textContent, 'Approve for worker');
+		let failCheck;
+		ready.parse.harper = () => new Promise((_resolve,reject) => { failCheck = reject; });
+		click('approve-for-worker');
+		await waitFor(() => !!failCheck && status('Checking wording'), 'approval waits for validation');
+		assert.ok(clarificationPanel.el('approve-for-worker').disabled);
+		assert.equal(ready.worker.readWorkerInput(clarificationPanel.snapshot.version), undefined);
+		failCheck(Error('wording check failed'));
+		await waitFor(() => status('Wording check failed'), 'failed validation is visible');
+		assert.equal(ready.worker.readWorkerInput(clarificationPanel.snapshot.version), undefined);
+		delete ready.parse.harper;
+		click('approve-for-worker');
+		await waitFor(() => clarificationPanel.snapshot.finalPreview?.approval === 'ready', 'explicit check retry finishes');
+		assert.equal(ready.worker.readWorkerInput(clarificationPanel.snapshot.version), undefined);
+		click('approve-for-worker');
+		await waitFor(() => ready.worker.readWorkerInput(clarificationPanel.snapshot.version)?.wording === displayed, 'explicit approval releases the visible text');
+		click('mapping-back');
+		assert.equal(clarificationPanel.el('step-3').getAttribute('aria-current'), 'step');
+		assert.equal(ready.worker.readWorkerInput(clarificationPanel.snapshot.version), undefined);
+		assert.equal(clarificationPanel.snapshot.finalPreview.text, displayed, 'returning to revise preserves the saved edit');
 	} finally {
 		clarificationPanel.dispose();
 		await ready.dispose();

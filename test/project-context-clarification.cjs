@@ -129,17 +129,18 @@ exports.run = async (report = console.log) => {
   }
   async function confirm() {
     const snapshot = api.getSnapshot();
-    const wording = snapshot.readyPreview?.text;
+    const wording = snapshot.finalPreview?.text;
     assert.ok(wording);
     assert.equal(api.readWorkerInput(snapshot.version), undefined);
-    const command = {proposalId:snapshot.rewrite.id, wording};
+    const {proposalId, frameId, editVersion} = snapshot.finalPreview;
+    const command = {proposalId, frameId, editVersion};
     send('confirm-rewrite', command);
     await until(s => s.rewrite?.review.status === 'ready' && s.rewrite.review.wording === wording);
     if (!api.readWorkerInput(api.getSnapshot().version)) send('confirm-rewrite', command);
     const approved = api.getSnapshot();
     const worker = api.readWorkerInput(approved.version);
     assert.equal(worker.wording, wording);
-    assert.equal(approved.readyPreview.text, wording);
+    assert.equal(approved.finalPreview.text, wording);
     assert.deepEqual(worker.mapping.bindings, approved.clarification.mapping.frame.bindings);
     return worker;
   }
@@ -172,6 +173,7 @@ exports.run = async (report = console.log) => {
     schema + schema.slice(schema.indexOf('CREATE TABLE')).replace('staging.orders', 'staging.orders_archive')));
   const variant = await start('Orders ingestion, two tables');
   const before = verifyMapping(variant.step, 'staging.orders');
+  const capturedPreview = api.getSnapshot().finalPreview;
   const approved = await confirm();
   await copy(variant.prompt, approved.wording);
   report('Before rule switch', JSON.stringify(before));
@@ -189,6 +191,7 @@ exports.run = async (report = console.log) => {
 
   await attach();
   const reattached = api.getSnapshot();
+  assert.equal(api.dispatch({...capturedPreview, type:'confirm-rewrite'}).status, 'stale');
   assert.equal(api.readWorkerInput(approved.version), undefined);
   assert.equal(api.readWorkerInput(reattached.version), undefined);
   assert.equal(reattached.clarification?.mapping, undefined);
@@ -199,13 +202,13 @@ exports.run = async (report = console.log) => {
   report('After rule switch', JSON.stringify(after));
   const current = api.getSnapshot();
   assert.equal(api.readWorkerInput(current.version), undefined);
-  assert.match(current.readyPreview.text, /^CREATE TABLE staging\.orders \(/mu);
-  assert.doesNotMatch(current.readyPreview.text, /^PostgreSQL destination table: staging\.orders$/mu);
+  assert.match(current.finalPreview.text, /^CREATE TABLE staging\.orders \(/mu);
+  assert.doesNotMatch(current.finalPreview.text, /^PostgreSQL destination table: staging\.orders$/mu);
   const revised = await confirm();
   await copy(variant.prompt, revised.wording);
   const reopened = await reopen(variant.prompt);
   assert.deepEqual(verifyMapping(reopened, 'staging.orders_archive'), after);
-  assert.equal(api.getSnapshot().readyPreview.text, revised.wording);
+  assert.equal(api.getSnapshot().finalPreview.text, revised.wording);
   assert.equal(api.readWorkerInput(api.getSnapshot().version).wording, revised.wording);
 
   const conflictingRule = await addRule('Alternative storage rule', 'staging.orders');

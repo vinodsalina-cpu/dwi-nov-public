@@ -17,7 +17,7 @@ function foldRepeatedRequest(wording: string) {
 
 type SourceEdit = {start: number; end: number; text: string};
 type ReviewedEdit = SourceEdit & {heading: string; field: keyof ReviewFields; row: number; original: string; rowStart: number; rowEdits: SourceEdit[]};
-type ConflictSide = {heading: string; excerpt: string; update: {field: keyof ReviewFields; row: number; value: string}};
+type ConflictSide = {heading: string; excerpt: string; source: string; update: {field: keyof ReviewFields; row: number; value: string}};
 type RenderResult = {status: 'ready'; prompt: string} |
   {status: 'review'; field: keyof ReviewFields; conflicts?: [ConflictSide, ConflictSide][]};
 
@@ -50,6 +50,7 @@ function describeOverlap(source: string, first: ReviewedEdit, second: ReviewedEd
     if (from >= 0 && to <= other.original.length) remaining.push(edit);
     const value = applyEdits(other.original, remaining, other.rowStart);
     return {heading: edit.field === other.field ? `${edit.heading} row ${edit.row + 1}` : edit.heading,
+      source: (prefix + source.slice(start, end) + suffix).trim(),
       excerpt: (prefix + source.slice(start, edit.start) + edit.text + source.slice(edit.end, end) + suffix).trim(),
       update: {field: other.field, row: other.row, value: value.trim() ? value : other.original}};
   };

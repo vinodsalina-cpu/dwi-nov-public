@@ -65,12 +65,15 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 	const saveNow = async () => {
 		if (!promptBinding) return;
 		const binding = promptBinding, checkpoint = workflow.exportCheckpoint(), serialized = JSON.stringify(checkpoint);
+		const final = workflow.finalPrompt()?.text;
 		if (queuedSave?.binding === binding && queuedSave.serialized === serialized) return queuedSave.task;
 		if (!queuedSave && serialized === lastSaved) return;
 		const task = saveTail.then(async () => {
 			if (promptBinding !== binding || serialized === lastSaved) return;
 			const revision = binding.revision;
-			const saved = await projectViews!.savePrompt(binding.projectId, binding.promptId, checkpoint, revision);
+			// A wording check or approval can change the checkpoint while the copied text still matches.
+			const copied = final && await projectViews!.readAgentReadyCopy(binding.projectId, binding.promptId) === final ? final : undefined;
+			const saved = await projectViews!.savePrompt(binding.projectId, binding.promptId, checkpoint, revision, copied);
 			if (promptBinding === binding && binding.revision === revision) {
 				binding.revision = saved.revision;
 				lastSaved = serialized;

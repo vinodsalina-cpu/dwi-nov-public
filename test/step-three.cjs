@@ -545,3 +545,42 @@ test('conflicting rule order leaves the same question and both choices bind thei
 	}
 	assert.deepEqual(questions[0], questions[1]);
 });
+
+test('one final preview retains both conflict choices and unrelated edits in either order', async t => {
+	const [example] = require('../prototypes/step-four/results/inputs.json');
+	const wording = example.wording.replaceAll('50k', '50,000');
+	const original = {...example.originalSections, objective:example.originalSections.objective.map(row => row.replaceAll('50k', '50,000'))};
+	const results = [];
+	for (const order of [['around 50k rows', 'retry once'], ['retry once', 'around 50k rows']]) {
+		let calls = 0;
+		const s = harness(t, async (text, _, id) => {
+			calls++;
+			return {...parsed(text, id), reviewFields:original};
+		}, undefined, wording);
+		await until(() => s.state()?.status === 'ready', 'initial mapping');
+		const {frame, editVersion} = s.state().mapping;
+		const fields = {
+			objective:original.objective[0].split('\n').map((row, i) =>
+				row.replace('retry 3 times', 'retry twice').replace('50,000', i ? '10k' : '50k')),
+			requirements:original.requirements.map(row => row.replace('retry 3 times', 'retry once')),
+			decisions:['Preserve the existing API response format.'],
+		};
+		s.accept('save-step-three-mapping', {frameId:frame.id, editVersion, fields});
+		await until(() => s.state()?.status === 'ready', 'reviewed edits');
+		const checked = calls;
+		for (const [i, choice] of order.entries()) {
+			const {choices, text, proposalId, frameId, editVersion} = s.flow.snapshot.finalPreview;
+			assert.equal(text, undefined);
+			assert.equal(choices.length, 4 - i * 2);
+			assert.equal(s.send('confirm-rewrite', {proposalId, frameId, editVersion}).status, 'blocked');
+			s.accept('resolve-prompt-conflict', {proposalId, frameId, editVersion,
+				choice:choices.findIndex(option => option.excerpt === choice)});
+			assert.ok(s.state().mapping.frame.reviewFields.decisions.includes(fields.decisions[0]), 'unrelated edit survived');
+		}
+		results.push(s.flow.snapshot.finalPreview.text);
+		assert.equal(calls, checked, 'preview and conflict resolution reuse the settled mapping');
+	}
+	assert.equal(results[0], results[1]);
+	assert.match(results[0], /retry once.*around 50k rows/u);
+	assert.match(results[0], /Preserve the existing API response format\./u);
+});

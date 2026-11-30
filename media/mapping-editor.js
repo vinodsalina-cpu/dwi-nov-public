@@ -6,24 +6,28 @@ function createMappingEditor(api) {
 	const listTitles = {actions:'Ordered actions', targets:'Targets', scope:'Scope', conditions:'Conditions', exceptions:'Exceptions',
 		constraints:'Constraints', quantities:'Quantities', comparators:'Comparators', literals:'Literals', unresolved:'Unresolved points', evidence:'Supporting quotes'};
 	let source, draft, baseVersion, saving = false, editingQuestion, currentQuestion, submitting = false;
+	let visible = false, locked = false, copySequence = 0, copying, copyResult, checkedForApproval;
+	const stamp = () => {
+		const {version, revision, proposalId, frameId, editVersion} = source.finalPreview;
+		return {version, revision, proposalId, frameId, editVersion};
+	};
 	const answerDrafts = new Map();
 	function displayClarification() {
-		const preview = source.preview;
-		currentQuestion = preview?.questions.find(q => q.id === editingQuestion) ?? preview?.pending;
+		const preview = source.finalPreview;
+		currentQuestion = preview?.questions?.find(q => q.id === editingQuestion) ?? preview?.pending;
 		const q = currentQuestion;
 		$('clarify').hidden = !q; $('final-view').hidden = !preview || !!q;
-		$('copy-prompt').hidden = preview?.text === undefined || !!q;
 		$('heading').textContent = q ? 'Clarify request' : 'Prompt preview';
 		if (q) {
 			$('question').textContent = q.question;
 			$('question-quote').textContent = q.quotes.join(' … ');
 			$('question-quote').hidden = !q.quotes.length;
-			const saved = source.mapping.answers?.find(a => a.questionId === q.id);
+			const saved = source.mapping?.answers?.find(a => a.questionId === q.id);
 			const value = answerDrafts.get(q.id) ?? saved?.text ?? '';
 			if ($('answer').value !== value) $('answer').value = value;
 			$('answer-next').disabled = submitting || !value.trim();
 		} else if (preview) {
-			$('original').textContent = preview.choices?.length ? '' : preview.message ?? preview.text ?? '';
+			$('original').textContent = preview.text ?? '';
 			const choices = $('conflict-choices');
 			choices.hidden = !preview.choices?.length;
 			choices.replaceChildren();
@@ -31,17 +35,17 @@ function createMappingEditor(api) {
 				const group = el('fieldset');
 				group.append(el('legend', message));
 				const first = i * 2;
+				group.append(el('blockquote', preview.choices[first].source));
 				for (const [j, {heading, excerpt}] of preview.choices.slice(first, first + 2).entries()) {
 					group.append(button((excerpt ? 'Use “' + excerpt + '”' : 'Remove text') + ' from ' + heading, () => {
-						if (dirty() || saving) return;
-						api.postMessage({type:'resolve-prompt-conflict', choice: first + j, version:source.version, revision:source.revision,
-							proposalId:source.proposalId, frameId:source.mappingId, editVersion:source.mapping.editVersion});
+						if (dirty() || saving || locked || !visible) return;
+						api.postMessage({type:'resolve-prompt-conflict', choice: first + j, ...stamp()});
 					}));
 				}
 				choices.append(group);
 			}
 			const list = $('answered'); list.replaceChildren();
-			for (const item of source.mapping.answers ?? []) {
+			for (const item of source.mapping?.answers ?? []) {
 				const question = preview.questions.find(q => q.id === item.questionId);
 				if (question) list.append(button(question.question + ' — ' + item.text, () => {
 					editingQuestion = question.id; displayClarification(); $('answer').focus();
@@ -62,9 +66,18 @@ function createMappingEditor(api) {
 			questionId:currentQuestion.id, answer:$('answer').value});
 	};
 	$('copy-prompt').onclick = () => {
-		if (source?.preview?.text !== undefined && !dirty()) api.postMessage({type:'copy-prompt',version:source.version,
-			mappingId:source.mappingId, proposalId:source.proposalId});
+		if ($('copy-prompt').disabled || $('copy-prompt').hidden) return;
+		copying = {version:source.version, requestId:++copySequence};
+		copyResult = undefined;
+		controls();
+		api.postMessage({type:'copy-prompt', ...stamp(), requestId:copying.requestId});
 	};
+	$('approve-for-worker').onclick = () => {
+		if (!$('approve-for-worker').disabled && !$('approve-for-worker').hidden) {
+			api.postMessage({type:'confirm-rewrite', ...stamp()});
+		}
+	};
+
 	const clone = value => JSON.parse(JSON.stringify(value));
 	const el = (tag, text) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; return n; };
 	function button(text, fn, label) {
@@ -75,8 +88,23 @@ function createMappingEditor(api) {
 	function dirty() { return draft && JSON.stringify(draft) !== JSON.stringify(source.mapping.frame); }
 	function controls() {
 		const changed = !!dirty();
-		$('copy-prompt').disabled = changed || saving;
-		for (const choice of $('conflict-choices').children) choice.disabled = changed || saving;
+		const final = source?.finalPreview;
+		const ready = visible && final?.text !== undefined && !currentQuestion;
+		const blocked = locked || changed || saving || !!copying;
+		$('copy-prompt').hidden = $('approve-for-worker').hidden = !ready;
+		$('copy-prompt').disabled = !ready || blocked;
+		$('approve-for-worker').disabled = !ready || blocked || ['checking','approved'].includes(final?.approval);
+		for (const choice of $('conflict-choices').querySelectorAll('button')) choice.disabled = blocked;
+		const feedback = copyResult ? (copyResult.ok ? (copyResult.saved ? 'Saved and copied.' : 'Copied.') :
+			copyResult.saved ? 'Saved. Clipboard copy failed.' : copyResult.saveFailed ? 'Could not save the prompt.' :
+				copyResult.stale ? 'The prompt changed. Review it before copying again.' :
+					copyResult.busy ? 'Another copy is in progress.' : 'Copy failed. Select the prompt to copy it.') : '';
+		const approval = {checking:'Checking wording before approval…', failed:'Wording check failed. Approve for worker to retry.',
+			approved:'Approved for worker.'}[final?.approval] ??
+			(final && checkedForApproval === final.version ? 'Wording checked. Select Approve for worker to release it.' : '');
+		const status = $('final-status');
+		status.hidden = !visible;
+		status.textContent = [approval, feedback].filter(Boolean).join(' ');
 		$('save').disabled = saving || !changed; $('discard').hidden = !changed; $('discard').disabled = saving;
 		$('state').textContent = saving ? 'Saving…' : changed ? 'Unsaved changes' : source?.mapping?.editVersion ? 'Saved' : '';
 	}
@@ -160,38 +188,45 @@ function createMappingEditor(api) {
 		api.postMessage({type:'save-mapping', frame:draft, frameId:draft.id, editVersion:baseVersion,
 			proposalId:source.proposalId, version:source.version, revision:source.revision});
 	};
-	return function update(data) {
-		if (data.type === 'copy-result') {
-			if (data.version !== source?.version) return;
-			$('message').textContent = data.ok ? (data.saved ? 'Saved and copied.' : 'Copied.')
-				: data.saved ? 'Saved. Clipboard copy failed.' : data.saveFailed ? 'Could not save the prompt.'
-				: data.stale ? 'The prompt changed. Review it before copying again.' : 'Copy failed. Select the prompt to copy it.';
-			return;
-		}
-		if (!data.mapping) {source = draft = currentQuestion = editingQuestion = undefined; submitting = saving = false; answerDrafts.clear(); return;}
+	function update(data) {
 		const previous = source;
 		const wasDirty = !!dirty();
+		if (previous?.version !== data.version) copying = copyResult = undefined;
 		if (previous?.mappingId !== data.mappingId) { editingQuestion = undefined; submitting = false; answerDrafts.clear(); }
 		const advance = submitting && data.result?.status === 'accepted';
 		if (advance) { answerDrafts.delete(currentQuestion.id); editingQuestion = undefined; }
-		if (data.result) submitting = false;
+		if (data.result) { submitting = saving = false; $('fields').inert = false; }
 		source = data;
 		displayClarification();
-		if (advance) (currentQuestion ? $('answer') : $('copy-prompt')).focus();
-		if (data.result) { saving = false; $('fields').inert = false; }
-		const m = data.mapping;
-		$('details').hidden = !m.frame;
-		if (data.mappingId !== previous?.mappingId) { $('details').open = false; $('graph').open = false; }
-		if (!m.frame) {
-			draft = undefined; $('summary').replaceChildren(); $('fields').replaceChildren();
-			$('message').textContent = m.message ?? 'Checking mapping…'; controls(); return;
+		const preview = data.finalPreview;
+		if (preview?.proposalId !== previous?.finalPreview?.proposalId) $('review-details').open = false;
+		if (previous?.finalPreview?.approval === 'checking' && preview?.approval === 'ready') checkedForApproval = preview.version;
+		const choices = preview?.choices?.length ?? 0;
+		$('message').textContent = choices ? (choices === 2 ? 'One conflict to resolve.' : choices / 2 + ' conflicts to resolve.') : preview?.message ?? '';
+		const bindings = $('bindings');
+		bindings.replaceChildren();
+		for (const bound of preview?.frame?.bindings ?? []) {
+			if (bound.kind !== 'target') continue;
+			bindings.append(el('p', bound.action.quote + ' → ' + bound.value));
+			for (const citation of bound.sources) bindings.append(el('blockquote', citation.label + '\n' + citation.excerpt));
 		}
+		const m = data.mapping;
+		$('details').hidden = !m?.frame;
+		if (data.mappingId !== previous?.mappingId) { $('details').open = false; $('graph').open = false; }
+		if (!m?.frame) {
+			draft = undefined;
+			drawSummary(data.summary ?? {});
+			$('fields').replaceChildren();
+			controls();
+			return;
+		}
+		if (advance) focus();
+
 		drawSummary(data.summary);
 		if (!draft || draft.id !== m.frame.id || data.result?.status === 'accepted' || (!wasDirty && m.editVersion !== baseVersion)) {
 			baseVersion = m.editVersion;
 			const scratch = data.scratch;
 			draft = clone(scratch?.editVersion === baseVersion && scratch.frame?.id === m.frame.id ? scratch.frame : m.frame);
-			$('message').textContent = $('summary').childElementCount ? '' : 'No summary items in this mapping.';
 			drawFields();
 		}
 		$('graph').hidden = !m.parsed?.graph;
@@ -199,4 +234,21 @@ function createMappingEditor(api) {
 		if (data.result && data.result.status !== 'accepted') $('message').textContent = data.result.notice ?? 'The mapping changed. Discard changes to reload it.';
 		controls();
 	};
+	function focus() {
+		const target = currentQuestion ? $('answer') : $('conflict-choices').querySelector('button') ??
+			($('copy-prompt').disabled ? $('mapping-back') : $('copy-prompt'));
+		target.focus();
+	}
+	return {
+		update,
+		render(isVisible, isLocked) { visible = isVisible; locked = isLocked; controls(); },
+		focus,
+		copyResult(data) {
+			if (!copying || copying.version !== data.version || copying.requestId !== data.requestId) return;
+			copying = undefined;
+			copyResult = data;
+			controls();
+		},
+	};
+
 }
