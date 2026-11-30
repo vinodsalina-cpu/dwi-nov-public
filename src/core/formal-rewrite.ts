@@ -1,17 +1,23 @@
 import { sourceRange, sourceRef, type EditPiece, type EditRequest, type EditSkillResult } from './edit-contract';
 import { completeWithQwen, QwenRewriteError } from './qwen-rewrite';
 
-const sentenceEdit = [
-	'Copyedit the single sentence supplied as data. Return the edited text in the text field.',
-	'Correct grammar, capitalization and punctuation. Break a run-on into short sentences when it improves readability.',
-	'Use concise, formal wording. Express requests as direct instructions. Remove greetings, pleasantries, conversational filler and words that add no meaning.',
-	'Change first-person framing such as "I need" or "we want" to direct instructions. Preserve who owns or performs an action when it matters.',
-	'Keep every request and condition. Copy numbers in their original form, including digits.',
-	'Keep optional language optional and retain each independent request as a request.',
-];
-const registerExample = 'Example: "hey i need a backup, also handle errors and retry 2 times if a write fails" becomes "Create a backup. If a write fails, handle the error and retry 2 times."';
-const concisionExample = 'Example: "Include every section and omit no sections" becomes "Include every section."';
-const editLimits = 'Use only the information in the supplied sentence. Do not answer it, invent requirements, add headings or turn it into a specification. If the sentence is already concise and formal, copy it unchanged.';
+const grammarEdit = [
+	'Correct grammar, spelling, capitalization and punctuation in the supplied sentence.',
+	'Split run-ons into short sentences. Preserve all requests and conditions, the original register, and the written form of numbers.',
+	'Example: "make a backup and handle the error if writes fail, retry 2 times" becomes "Make a backup. If a write fails, handle the error and retry 2 times."',
+	'Example: "run it if possible, make it easy to read, give all the steps" becomes "Run it if possible. Make it easy to read. Give all the steps."',
+].join(' ');
+const registerEdit = [
+	'Use formal, direct wording for the supplied sentence. Remove greetings, pleasantries and first-person request framing.',
+	'Begin requests with an imperative verb. Preserve whoever owns or performs an action and keep optional language optional.',
+	'Example: "Hey, I need a report." becomes "Prepare a report."',
+].join(' ');
+const concisionEdit = [
+	'Remove only wording that repeats an idea already expressed in the supplied sentence.',
+	'Keep each distinct requirement and qualifier. Keep the existing words and order apart from deletions.',
+	'If there is no repetition, copy the sentence unchanged.',
+].join(' ');
+const editLimits = 'Return JSON with the edited text field. Use only the supplied sentence. Preserve quantities and literal markers. Add no implementation details.';
 const deduplicate = [
 	'Review these edited sentences in their given order. Return pairs of IDs only for sentences with identical meaning.',
 	'Each pair identifies a redundant sentence to remove and the earlier sentence whose meaning it repeats.',
@@ -132,10 +138,17 @@ const courtesyOnly = /^(?:hi|hey|hello|thanks|thanks in advance|thank you|many t
 
 const optional = /\b(?:(?:if|when|where) (?:it is )?(?:possible|feasible|practical)|if you can|prefer(?:s|red|ably)?|optional(?:ly)?)\b/iu;
 
+function onlyRemovesWords(before: string, after: string) {
+	const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
+	const edited = words(after);
+	let index = 0;
+	for (const word of words(before)) if (word === edited[index]) index++;
+	return index === edited.length;
+}
+
 export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 	complete = completeWithQwen): Promise<EditSkillResult> {
 	const {masked, pieces, markersIn} = protect(request);
-	const units = sentences(masked);
 	const envelope = {schemaVersion: 1 as const, jobId: request.jobId, source: sourceRef(request.source)};
 	async function ask(instruction: string, input: unknown, format: object, last = false) {
 		signal.throwIfAborted();
@@ -146,28 +159,34 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 		if (!isObject(result)) throw invalid('The model returned an invalid response.');
 		return result;
 	}
-	const variants: string[] = [];
-	const edits = new Map<string, string>();
-	for (const {text: source} of units) {
-		if (courtesyOnly.test(source)) {
-			variants.push('');
-			continue;
+	let edited = masked;
+	for (const instruction of [grammarEdit, registerEdit, concisionEdit]) {
+		const units = sentences(edited);
+		const variants: string[] = [];
+		const edits = new Map<string, string>();
+		for (const {text: source} of units) {
+			if (instruction === registerEdit && courtesyOnly.test(source)) {
+				variants.push('');
+				continue;
+			}
+			// Normalize a missing final period so repeats receive the same edit.
+			const sentence = /[\p{L}\p{N}]$/u.test(source) ? source + '.' : source;
+			let text = edits.get(sentence);
+			if (text === undefined) {
+				const reply = await ask(instruction + ' ' + editLimits, {sentence}, sentenceFormat);
+				if (typeof reply.text !== 'string' || !reply.text.trim()) throw invalid('A sentence edit is missing.');
+				text = restoreCountNotation(source, reply.text).trim();
+				if (instruction === concisionEdit) text = text.replace(repeatedCompleteness, '$1');
+				edits.set(sentence, text);
+			}
+			const safe = quantityFacts(source) === quantityFacts(text) && markersIn(source) === markersIn(text) &&
+				optional.test(source) === optional.test(text) && !/[\r\n]/u.test(text) &&
+				(instruction === grammarEdit || sentences(text).length === 1) &&
+				(instruction !== concisionEdit || onlyRemovesWords(source, text));
+			variants.push(safe ? text : source);
 		}
-		// Normalize a missing terminal period so a repeated sentence gets the same isolated edit.
-		const sentence = /[\p{L}\p{N}]$/u.test(source) ? source + '.' : source;
-		let text = edits.get(sentence);
-		if (text === undefined) {
-			const example = /\b(?:i|we) (?:need|want|require|would like)\b/iu.test(source) ? registerExample : concisionExample;
-			const reply = await ask([...sentenceEdit, example, editLimits].join(' '), {sentence}, sentenceFormat, units.length === 1);
-			if (typeof reply.text !== 'string' || !reply.text.trim()) throw invalid('A sentence edit is missing.');
-			text = restoreCountNotation(source, reply.text).replace(repeatedCompleteness, '$1');
-			edits.set(sentence, text);
-		}
-		const safe = quantityFacts(source) === quantityFacts(text) && markersIn(source) === markersIn(text) &&
-			optional.test(source) === optional.test(text) && !/[\r\n]/u.test(text.trim());
-		variants.push(safe ? text.trim() : source);
+		edited = replaceSentences(edited, units, variants);
 	}
-	const edited = replaceSentences(masked, units, variants);
 	const clauses = sentences(edited);
 	let candidate = edited;
 	if (clauses.length > 1) {

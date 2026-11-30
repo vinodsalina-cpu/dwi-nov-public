@@ -9,9 +9,11 @@ After the existing spelling, grammar and punctuation review, run formal rewritin
 This flow runs when `dwiNov.formalRewrite` is set to `ollama`. The bundled engines are described in the comparison below.
 
 1. Segment the reviewed text at sentence boundaries and retain the separators and protected literals.
-2. Send one sentence at a time to local Ollama Qwen (`qwen3.5:0.8b`). Correct grammar, capitalization and punctuation, and split complex or run-on sentences. Use direct, formal wording. Remove greetings, first-person framing and redundant phrasing while preserving who performs or owns an action. Each call sees only its own sentence. Keep the original sentence if its edit changes a protected literal, quantity or optional qualifier.
-3. Join the edits in source order. A separate coherence pass identifies complete sentences whose removal leaves the same meaning and readable prose. The host removes exact repeats and checks model-suggested pairs for matching wording and qualifiers before applying them. This retains distinct conditions, scopes and alternatives.
-4. Check the result against the original, including quantities and protected literals. The author can review the candidate or keep the original. A failed model call keeps the draft available for retry.
+2. Correct grammar, spelling, capitalization and punctuation. Split run-ons while retaining their conditions.
+3. Edit each resulting sentence for formality. Use direct instructions and remove first-person framing and courtesies while preserving who owns or performs each action.
+4. Review each sentence for redundant wording. Keep the existing word order and remove repetition.
+5. Join the edits in source order. A separate coherence pass identifies sentences whose removal preserves the meaning. The host checks suggested pairs and removes exact repeats.
+6. Check the result against the original. Each local Qwen call in steps 2 through 4 sees only the sentence under review. A stage that alters a protected literal, quantity or optional qualifier retains the preceding wording. The author can review the candidate or keep the original.
 
 
 ## Next substeps — attached context and questions
