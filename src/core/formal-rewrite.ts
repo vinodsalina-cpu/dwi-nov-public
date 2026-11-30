@@ -125,6 +125,9 @@ function restoreCountNotation(source: string, edited: string) {
 	});
 }
 
+// An unqualified prohibition on omissions repeats a request for a complete deliverable.
+const repeatedCompleteness = /(\b(?:Provide|Give|Include|Deliver) (?:the )?(?:complete|full)(?:, [a-z-]+)? (?:code|implementation|instructions|document|report)) without (?:skipping|omitting) (?:anything|any (?:parts|steps|sections|details))(?=[.!?]|$)/giu;
+
 const courtesyOnly = /^(?:hi|hey|hello|thanks|thanks in advance|thank you|many thanks)[.!?,]*$/iu;
 
 const optional = /\b(?:(?:if|when|where) (?:it is )?(?:possible|feasible|practical)|if you can|prefer(?:s|red|ably)?|optional(?:ly)?)\b/iu;
@@ -157,7 +160,7 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 			const example = /\b(?:i|we) (?:need|want|require|would like)\b/iu.test(source) ? registerExample : concisionExample;
 			const reply = await ask([...sentenceEdit, example, editLimits].join(' '), {sentence}, sentenceFormat, units.length === 1);
 			if (typeof reply.text !== 'string' || !reply.text.trim()) throw invalid('A sentence edit is missing.');
-			text = restoreCountNotation(source, reply.text);
+			text = restoreCountNotation(source, reply.text).replace(repeatedCompleteness, '$1');
 			edits.set(sentence, text);
 		}
 		const safe = quantityFacts(source) === quantityFacts(text) && markersIn(source) === markersIn(text) &&

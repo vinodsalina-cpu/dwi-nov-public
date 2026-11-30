@@ -58,6 +58,15 @@ test('reuses isolated copyediting for repeated sentences with missing punctuatio
 	assert.equal(applyEditResult(source,result).value.text, 'Write the report.');
 });
 
+test('keeps digit counts and removes repeated completeness wording', async () => {
+	const source = request('I need full code, retry 3 times and do not skip anything.');
+	const result = await rewriteFormal(source, signal, scripted([
+		{text:'Provide complete code without skipping any steps. Retry three times.'},
+		{duplicates:[]}, {equivalent:true},
+	]));
+	assert.equal(applyEditResult(source,result).value.text, 'Provide complete code. Retry 3 times.');
+});
+
 test('keeps the earlier occurrence when duplicate IDs arrive in reverse order', async () => {
 	const source = request('Write the report. Write a report.');
 	const result = await rewriteFormal(source, signal, scripted([
