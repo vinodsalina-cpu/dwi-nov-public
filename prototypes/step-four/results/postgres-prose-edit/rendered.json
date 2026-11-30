@@ -1,0 +1,10 @@
+[
+  {
+    "id": "postgres-prose-edit",
+    "current": "hey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry 3 times. use async if possible because data is big around 50k rows, make it clean and fast, give full code dont skip anything\nuse async if possible because data is big around 50k rows, make it clean and fast, give full code dont skip anything.\nhey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry 3 times.\n\nRequirements: hey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry once.",
+    "deterministic": {
+      "status": "ready",
+      "prompt": "hey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry once. use async if possible because data is big around 50k rows, make it clean and fast, give full code dont skip anything"
+    }
+  }
+]

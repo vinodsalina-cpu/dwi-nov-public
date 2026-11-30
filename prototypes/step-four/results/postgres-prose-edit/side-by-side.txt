@@ -1,0 +1,64 @@
+PostgreSQL · Step 3 plain-prose requirement edit · 30 November 2026
+
+Approved edit    “retry 3 times” → “retry once” in the mapped requirement. No heading in the source.
+Input            ModernBERT v13, status ready, edit version 1. All columns use the same captured Step 3 result.
+Current          Shipped promptPreview function applied to the captured frame and source wording.
+Decoder          Qwen3.5-0.8B Q4_0, 507,154,688 bytes, node-llama-cpp 3.22.4 on Linux ARM64 CPU.
+Generation       Greedy, seed 42, fresh context, 384-token limit. Actual stop reason: maxTokens.
+Display          Soft-wrapped to fit. Exact output strings, including whitespace, are in rendered.json and decoder.json.
+
+Current Step 4 preview                            │ Deterministic prototype                           │ 507 MB decoder
+───────────────────────────────────────────────── │ ───────────────────────────────────────────────── │ ─────────────────────────────────────────────────
+hey i need python script to fetch data from api   │ hey i need python script to fetch data from api   │ ```python
+and save in postgres db, also handle error if     │ and save in postgres db, also handle error if     │ import asyncio
+connection fail and retry 3 times. use async if   │ connection fail and retry once. use async if      │ import time
+possible because data is big around 50k rows,     │ possible because data is big around 50k rows,     │ import psycopg2
+make it clean and fast, give full code dont skip  │ make it clean and fast, give full code dont skip  │ import psycopg2.extras
+anything                                          │ anything                                          │ import sys
+use async if possible because data is big around  │                                                   │ import os
+50k rows, make it clean and fast, give full code  │                                                   │ import traceback
+dont skip anything.                               │                                                   │ import logging
+hey i need python script to fetch data from api   │                                                   │ from datetime import datetime
+and save in postgres db, also handle error if     │                                                   │ from typing import Dict, List, Optional, Any,
+connection fail and retry 3 times.                │                                                   │ Tuple
+                                                  │                                                   │
+Requirements: hey i need python script to fetch   │                                                   │ # Configure logging
+data from api and save in postgres db, also       │                                                   │ logging.basicConfig(
+handle error if connection fail and retry once.   │                                                   │     level=logging.INFO,
+                                                  │                                                   │     format='%(asctime)s - %(message)s',
+                                                  │                                                   │     handlers=[
+                                                  │                                                   │         logging.FileHandler('logs/error.log'),
+                                                  │                                                   │         logging.StreamHandler(sys.stdout)
+                                                  │                                                   │     ]
+                                                  │                                                   │ )
+                                                  │                                                   │
+                                                  │                                                   │ class ConnectionError(Exception):
+                                                  │                                                   │     """Custom exception for connection errors."""
+                                                  │                                                   │     pass
+                                                  │                                                   │
+                                                  │                                                   │ class RetryPolicy:
+                                                  │                                                   │     """Policy for handling connection
+                                                  │                                                   │ failures."""
+                                                  │                                                   │     def __init__(self, max_retries: int = 3):
+                                                  │                                                   │         self.max_retries = max_retries
+                                                  │                                                   │         self.retry_count = 0
+                                                  │                                                   │         self.base_delay = 1.0  # seconds
+                                                  │                                                   │         self.base_delay_factor = 1.5  # 50%
+                                                  │                                                   │ increase per retry
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor = 1.5
+                                                  │                                                   │         self.base_delay_factor =
