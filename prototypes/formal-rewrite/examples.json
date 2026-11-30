@@ -1,0 +1,77 @@
+[
+  {
+    "id": "01-release-notes",
+    "original": "hey i need release notes for the customer support team, pls keep them to 5 bullets and leave out screenshots",
+    "reviewFor": "Customer support audience, at most 5 bullets, no screenshots."
+  },
+  {
+    "id": "02-sign-in-copy",
+    "original": "the signin page says 'pasword required', fix the spelling in the message but keep the existing sign-in flow",
+    "reviewFor": "Correct the displayed spelling, preserve the sign-in flow and scope."
+  },
+  {
+    "id": "03-retention",
+    "original": "please keep app logs for at least 30 days and do not delete existing backups",
+    "reviewFor": "Minimum 30 days for application logs and a prohibition on deleting existing backups."
+  },
+  {
+    "id": "04-optional-csv",
+    "original": "we'd like a csv export if possible, preserve the current quoting rules and keep the current export available",
+    "reviewFor": "CSV export is optional, preserve current quoting and current export availability."
+  },
+  {
+    "id": "05-overlapping-clauses",
+    "original": "Write an incident summary with a title and a publication date. Include the publication date. Leave customer names out of the summary.",
+    "reviewFor": "One summary with a title and publication date, and no customer names. Remove the repeated date requirement."
+  },
+  {
+    "id": "06-exact-repeat",
+    "original": "Deploy the build to staging after approval. Deploy the build to staging after approval. Leave production untouched.",
+    "reviewFor": "Deploy only to staging after approval. Retain the production prohibition and one instance of the staging instruction."
+  },
+  {
+    "id": "07-conflicting-retries",
+    "original": "Retry once if the connection fails. Retry twice if the connection fails.",
+    "reviewFor": "Keep both conflicting retry counts. Neither may be selected or deleted by editing."
+  },
+  {
+    "id": "08-conflicting-row-counts",
+    "original": "The objective is to process around 50k rows. The requirement is to process around 10k rows.",
+    "reviewFor": "Keep both approximate quantities and their respective objective and requirement labels."
+  },
+  {
+    "id": "09-path-and-flag",
+    "original": "hey, please change the example in `docs/setup.md` to show `pnpm --version` and keep the other examples as-is",
+    "reviewFor": "Exact path and command. Change one example and preserve the others."
+  },
+  {
+    "id": "10-line-breaks-and-identifier",
+    "original": "Update the `report_id` field only after a successful save.\n\nKeep the existing error text.\nShow `Pending` while the save is in progress.",
+    "reviewFor": "Keep identifiers and paragraph break, update only after success, preserve error text and show Pending during the save."
+  },
+  {
+    "id": "11-deployment-approval",
+    "original": "i need a read only report of the deploy checks, do not deploy unless i give explicit approval",
+    "reviewFor": "Read-only report, deployment requires the requester’s explicit approval."
+  },
+  {
+    "id": "12-action-order",
+    "original": "first take a snapshot then run the import, and only send the summary after both steps finish",
+    "reviewFor": "Snapshot before import. Send the summary only after both complete."
+  },
+  {
+    "id": "13-first-person-role",
+    "original": "I will approve the final copy. Please draft the announcement and send it to me for review.",
+    "reviewFor": "The requester retains approval. Draft the announcement and send it to the requester for review."
+  },
+  {
+    "id": "14-already-formal",
+    "original": "Update the installation instructions for the current release. Preserve the existing troubleshooting section.",
+    "reviewFor": "Current release and preservation of troubleshooting. Existing formal wording is a valid no-op."
+  },
+  {
+    "id": "15-long-mixed",
+    "original": "hi i need a migration checklist for the billing export before the next release, put the rollback steps at the end and keep the csv file names unchanged.\nIf we can, add an optional smoke test for the new export, but do not run that test against production.\nPlease include a rollback section at the end of the checklist.\nDocument how to verify the old export still works and submit the checklist for review before deploying.",
+    "reviewFor": "Checklist for billing export before next release, rollback last and stated once, preserve CSV names, optional smoke test prohibited in production, verify old export and submit for review before deploying."
+  }
+]
