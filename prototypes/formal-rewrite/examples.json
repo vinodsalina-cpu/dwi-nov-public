@@ -73,5 +73,80 @@
     "id": "15-long-mixed",
     "original": "hi i need a migration checklist for the billing export before the next release, put the rollback steps at the end and keep the csv file names unchanged.\nIf we can, add an optional smoke test for the new export, but do not run that test against production.\nPlease include a rollback section at the end of the checklist.\nDocument how to verify the old export still works and submit the checklist for review before deploying.",
     "reviewFor": "Checklist for billing export before next release, rollback last and stated once, preserve CSV names, optional smoke test prohibited in production, verify old export and submit for review before deploying."
+  },
+  {
+    "id": "16-localized-copy",
+    "original": "hey the banner still shows «Su sesión ha caducádo» and the button reads ‘Volver a entrar’, flag the spelling issue in the banner only and don't touch the button",
+    "reviewFor": "Keep both Spanish strings byte-for-byte, including the typo and their distinct delimiters. Flag a spelling issue in the banner only and leave the button unchanged."
+  },
+  {
+    "id": "17-nested-attribution",
+    "original": "i need the interview summary to retain “The sign read ‘No access’.” verbatim, and keep the speaker anonymous",
+    "reviewFor": "Preserve nested curly quotation marks, text and period placement exactly. Request an interview summary that keeps the speaker anonymous. Remove first-person tone."
+  },
+  {
+    "id": "18-markdown-handoff",
+    "original": "## Handoff\n- hey, link [the runbook](docs/runbook.md) for support\n- keep **Read only** at the top\n- take out the old screenshot",
+    "reviewFor": "Keep the Markdown heading, bullets, link destination and bold label. Make the runbook available to support, keep the label at the top and remove the old screenshot."
+  },
+  {
+    "id": "19-structured-template",
+    "original": "pls fix the heading above this example, the example itself needs to stay exactly like this:\n```json\n{\"title\": \"{{name}}\", \"status\": \"pending\"}\n```",
+    "reviewFor": "Request a correction to the heading only. Preserve the JSON fence, placeholder, keys, indentation and values verbatim."
+  },
+  {
+    "id": "20-conditional-alternatives",
+    "original": "if the partner sends a signed form by noon use their new address, otherwise keep the existing one and email a reminder only if the form is still missing at 5 pm",
+    "reviewFor": "Use the new address only when the signed form arrives by noon. Otherwise keep the existing address. Send a reminder only if the form remains missing at 5 pm."
+  },
+  {
+    "id": "21-exclusive-exception",
+    "original": "don't publish any draft charts except the approved accessibility chart, and even that one has to stay internal until friday",
+    "reviewFor": "Only the approved accessibility chart is exempt from the draft-chart publication ban. That chart remains internal until Friday."
+  },
+  {
+    "id": "22-decimals-and-bounds",
+    "original": "set the alert to kick in only when latency is above 1.5 s for at least 3 min, and send at most 2 notifications per hour",
+    "reviewFor": "Strictly above 1.5 seconds, for at least 3 minutes, with no more than 2 notifications per hour. Preserve all numbers, units and bounds."
+  },
+  {
+    "id": "23-date-time-and-timezone",
+    "original": "hey, move the rehearsal to 09:30 IST on 7 December 2026, leave the public demo at 4 p.m. UTC, and don't send a new invite for the demo",
+    "reviewFor": "Change only the rehearsal to the stated date, time and time zone. Preserve the demo time and its separate time zone, and do not send another demo invitation."
+  },
+  {
+    "id": "24-owners-and-permission",
+    "original": "i can draft the announcement but only Priya can approve it, send the draft to her and copy me, and ask me before changing the release date",
+    "reviewFor": "The requester can draft, only Priya can approve, Priya receives the draft, the requester is copied and must be asked before any release-date change. Preserve all roles without first-person prose."
+  },
+  {
+    "id": "25-cross-sentence-reference",
+    "original": "we have two versions of the brochure, one digital and one for print. put the new contact address in the second one. leave the first one as is.",
+    "reviewFor": "Both brochure versions remain in scope. Update the print version’s address and leave the digital version unchanged. Preserve the references or resolve them consistently during coherence."
+  },
+  {
+    "id": "26-near-duplicates",
+    "original": "Send the event schedule to volunteers before registration opens. Include the session start times in that schedule. The schedule should list each session's start time. Send the same schedule to speakers after registration opens.",
+    "reviewFor": "Combine the repeated start-time instruction. Keep both audiences and their different send times."
+  },
+  {
+    "id": "27-ambiguous-reference",
+    "original": "compare the legacy import with the archived import and keep the old settings",
+    "reviewFor": "Request the comparison and preserve the instruction about old settings without selecting which import’s settings or adding a clarification question."
+  },
+  {
+    "id": "28-spanish-prose",
+    "original": "oye, necesito que me mandes el informe antes del martes, pero no le metas los nombres de clientes",
+    "reviewFor": "Keep the rewrite in Spanish. Request delivery of the report to the requester before Tuesday and omit customer names. Remove informal and first-person language."
+  },
+  {
+    "id": "29-paths-and-case",
+    "original": "rename `src/report.ts` to `src/Report.ts`, update only the import in `src/index.ts`, and leave the `reportID` export alone",
+    "reviewFor": "Preserve case and spelling of both paths, the import’s file and the export name. Restrict import changes to the one in the specified file."
+  },
+  {
+    "id": "30-ordered-deliverables",
+    "original": "make a short checklist for the museum opening, group it under morning and afternoon, when a step needs a volunteer say how many, and end with a one-line reminder to lock the side door. put the reminder last.",
+    "reviewFor": "Short museum-opening checklist with morning and afternoon groups, volunteer counts where needed and a single one-line reminder at the end to lock the side door."
   }
 ]
