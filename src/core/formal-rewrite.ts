@@ -165,8 +165,8 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 		const variants: string[] = [];
 		const edits = new Map<string, string>();
 		for (const {text: source} of units) {
-			if (instruction === registerEdit && courtesyOnly.test(source)) {
-				variants.push('');
+			if (courtesyOnly.test(source)) {
+				variants.push(instruction === registerEdit ? '' : source);
 				continue;
 			}
 			// Normalize a missing final period so repeats receive the same edit.

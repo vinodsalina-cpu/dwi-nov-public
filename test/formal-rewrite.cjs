@@ -6,9 +6,13 @@ const {applyEditResult} = require('../out/core/edit-contract');
 
 const request = text => createRewriteRequest({text, revision:1}, 'source', 'job');
 const signal = new AbortController().signal;
-function scripted(replies, calls = []) {
+function scripted(replies, calls = [], explicitPasses = false) {
 	return async (input, system, _, operation, format) => {
-		calls.push({input:JSON.parse(input), system, operation, format});
+		const payload = JSON.parse(input);
+		if (!explicitPasses && /^(Use formal, direct|Remove only wording)/u.test(system)) {
+			return JSON.stringify({text:payload.sentence});
+		}
+		calls.push({input:payload, system, operation, format});
 		assert.ok(replies.length, 'unexpected pass');
 		return JSON.stringify(replies.shift());
 	};
@@ -36,14 +40,36 @@ test('copyedits each sentence in isolation before deduplicating the edited prose
 	assert.equal(replies.length,0);
 });
 
+test('runs isolated grammar, tone and concision passes before the whole-text checks', async () => {
+	const source = request('Hey, i need the full report, dont skip anything. Test it on Windows.');
+	const calls = [];
+	const result = await rewriteFormal(source, signal, scripted([
+		{text:'Hey, I need the full report without omitting anything.'}, {text:'Test it on Windows.'},
+		{text:'Provide the full report without omitting anything.'}, {text:'Test it on Windows.'},
+		{text:'Provide the full report.'}, {text:'Test it on macOS.'},
+		{duplicates:[]}, {equivalent:true},
+	], calls, true));
+	assert.deepEqual(calls.slice(0,6).map(call => call.input), [
+		{sentence:'Hey, i need the full report, dont skip anything.'}, {sentence:'Test it on Windows.'},
+		{sentence:'Hey, I need the full report without omitting anything.'}, {sentence:'Test it on Windows.'},
+		{sentence:'Provide the full report without omitting anything.'}, {sentence:'Test it on Windows.'},
+	]);
+	assert.match(calls[0].system, /^Correct grammar/);
+	assert.match(calls[2].system, /^Use formal, direct wording/);
+	assert.match(calls[4].system, /^Remove only wording/);
+	assert.equal(calls[6].input.sentences.length, 2);
+	assert.equal(applyEditResult(source,result).value.text, 'Provide the full report. Test it on Windows.');
+});
+
 test('removes standalone courtesies and asks for direct wording with the original constraints', async () => {
 	const source = request('Hello!\nI need the report today if possible. Thank you.');
 	const calls = [];
 	const result = await rewriteFormal(source, signal, scripted([
+		{text:'I need the report today if possible.'}, {text:'Provide the report today if possible.'},
 		{text:'Provide the report today if possible.'}, {equivalent:true},
-	], calls));
+	], calls, true));
 	assert.deepEqual(calls[0].input, {sentence:'I need the report today if possible.'});
-	assert.match(calls[0].system, /direct instructions/);
+	assert.match(calls[1].system, /formal, direct wording/);
 	assert.equal(applyEditResult(source,result).value.text, 'Provide the report today if possible.');
 });
 
