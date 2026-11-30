@@ -154,9 +154,9 @@ test('protects the quoted typo and rejects a model wrapping surrounding prose in
 	const calls = [];
 	const revised = 'The sign-in page says DWI_LITERAL_0_END, fix the spelling in the message but keep the existing DWI_LITERAL_1_END flow.';
 	const result = await rewriteFormal(source, signal, scripted([
-		{text:'"The sign-in page says DWI_LITERAL_0_END, fix the spelling in the message but keep the existing DWI_LITERAL_1_END flow."'},
+		{text:'"The sign-in page says DWI_LITERAL_0_END", fix the spelling in the message but keep the existing DWI_LITERAL_1_END flow.'},
 		{text:revised},
-		{text:'"' + revised + '"'},
+		{text:'“' + revised + '”'},
 		{equivalent:true},
 	], calls, true));
 	assert.equal(calls[0].input.sentence, original.replace("'pasword required'", 'DWI_LITERAL_0_END').replace('sign-in', 'DWI_LITERAL_1_END') + '.');
@@ -167,4 +167,14 @@ test('protects the quoted typo and rejects a model wrapping surrounding prose in
 	assert.equal(applied.value.text, revised.replace('DWI_LITERAL_0_END', "'pasword required'").replace('DWI_LITERAL_1_END', 'sign-in'));
 	assert.ok(applied.value.provenance.some(part => part.source &&
 		original.slice(part.source.start, part.source.end) === "'pasword required'"));
+});
+
+
+test('drops a whole-response quotation wrapper without touching a source quotation', async () => {
+	const original = "preserve 'pasword required' while correcting the page";
+	const source = request(original);
+	const result = await rewriteFormal(source, signal, scripted([
+		{text:'"Preserve DWI_LITERAL_0_END while correcting the page."'}, {equivalent:true},
+	]));
+	assert.equal(applyEditResult(source,result).value.text, "Preserve 'pasword required' while correcting the page.");
 });

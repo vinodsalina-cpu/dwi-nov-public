@@ -1,7 +1,7 @@
 import {sentences, replaceSentences} from './formal-sentences';
 import { sourceRange, sourceRef, type EditPiece, type EditRequest, type EditSkillResult } from './edit-contract';
 import { completeWithQwen, QwenRewriteError } from './qwen-rewrite';
-import { sameQuotedText } from './quotation-ranges';
+import { quotationRanges, sameQuotedText } from './quotation-ranges';
 
 const grammarEdit = [
 	'Correct grammar, spelling, capitalization and punctuation in the supplied sentence.',
@@ -115,6 +115,13 @@ function onlyRemovesWords(before: string, after: string) {
 	return edited.length > 0 && index === edited.length;
 }
 
+function removeOuterModelQuotes(source: string, edited: string): string {
+	// JSON already delimits the response value. Some model replies wrap the entire value again.
+	if (!/^[“"]/u.test(edited) || quotationRanges(source).length) return edited;
+	const [outer] = quotationRanges(edited);
+	return outer?.start === 0 && outer.end === edited.length ? edited.slice(1, -1).trim() : edited;
+}
+
 export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 	complete = completeWithQwen): Promise<EditSkillResult> {
 	signal.throwIfAborted();
@@ -145,7 +152,7 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 			if (text === undefined) {
 				const reply = await ask(instruction + ' ' + editLimits, {sentence}, sentenceFormat);
 				if (typeof reply.text !== 'string' || !reply.text.trim()) throw invalid('A sentence edit is missing.');
-				text = restoreCountNotation(source, reply.text).trim();
+				text = removeOuterModelQuotes(source, restoreCountNotation(source, reply.text).trim());
 				if (instruction === concisionEdit) text = text.replace(repeatedCompleteness, '$1');
 				edits.set(sentence, text);
 			}
