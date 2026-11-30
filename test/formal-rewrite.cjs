@@ -58,6 +58,14 @@ test('reuses isolated copyediting for repeated sentences with missing punctuatio
 	assert.equal(applyEditResult(source,result).value.text, 'Write the report.');
 });
 
+test('keeps the earlier occurrence when duplicate IDs arrive in reverse order', async () => {
+	const source = request('Write the report. Write a report.');
+	const result = await rewriteFormal(source, signal, scripted([
+		{text:'Write the report.'}, {text:'Write a report.'}, {duplicates:[{remove:0,keep:1}]}, {equivalent:true},
+	]));
+	assert.equal(applyEditResult(source,result).value.text, 'Write the report.');
+});
+
 test('keeps original spacing for unchanged copyediting', async () => {
 	const source = request('Retry the PostgreSQL connection once.  \n');
 	const result = await rewriteFormal(source,signal,scripted([{text:'Retry the PostgreSQL connection once.'}]));

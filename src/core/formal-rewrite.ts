@@ -2,12 +2,16 @@ import { sourceRange, sourceRef, type EditPiece, type EditRequest, type EditSkil
 import { completeWithQwen, QwenRewriteError } from './qwen-rewrite';
 
 const sentenceEdit = [
-	'Copyedit the supplied sentence into concise, formal English. Return its edited wording in the text field.',
-	'Remove greetings, first-person request framing, pleasantries and redundant words. Use direct instructions for requests.',
-	'Correct grammar and split run-ons. Preserve every distinct action, condition and preference, including who performs an action.',
-	'Copy digits and literal markers exactly. Retain words that make an action optional or a quantity approximate.',
-	'Use only the supplied sentence. Do not answer it or add details. Copy it unchanged if it is already concise and formal.',
-].join(' ');
+	'Copyedit the single sentence supplied as data. Return the edited text in the text field.',
+	'Correct grammar, capitalization and punctuation. Break a run-on into short sentences when it improves readability.',
+	'Use concise, formal wording. Express requests as direct instructions. Remove greetings, pleasantries, conversational filler and words that add no meaning.',
+	'Change first-person framing such as "I need" or "we want" to direct instructions. Preserve who owns or performs an action when it matters.',
+	'Keep every request and condition. Copy numbers in their original form, including digits.',
+	'Keep optional language optional and retain each independent request as a request.',
+];
+const registerExample = 'Example: "hey i need a backup, also handle errors and retry 2 times if a write fails" becomes "Create a backup. If a write fails, handle the error and retry 2 times."';
+const concisionExample = 'Example: "Include every section and omit no sections" becomes "Include every section."';
+const editLimits = 'Use only the information in the supplied sentence. Do not answer it, invent requirements, add headings or turn it into a specification. If the sentence is already concise and formal, copy it unchanged.';
 const deduplicate = [
 	'Review these edited sentences in their given order. Return pairs of IDs only for sentences with identical meaning.',
 	'Each pair identifies a redundant sentence to remove and the earlier sentence whose meaning it repeats.',
@@ -110,6 +114,17 @@ function duplicateWords(text: string) {
 		.replace(/[,.;]$/u, '').replace(/\b(?:a|an|the|please)\s+/gu, '').replace(/\s+/gu, ' ').trim();
 }
 
+const countWords = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const spelledCount = new RegExp('\\b(' + countWords.join('|') + ') times?\\b', 'giu');
+
+function restoreCountNotation(source: string, edited: string) {
+	const counts = new Set(Array.from(source.matchAll(/\b(0|[1-9]\d*) times?\b/giu), match => match[1]));
+	return edited.replace(spelledCount, (phrase, word: string) => {
+		const numeral = String(countWords.indexOf(word.toLowerCase()));
+		return counts.has(numeral) ? numeral + phrase.slice(word.length) : phrase;
+	});
+}
+
 const courtesyOnly = /^(?:hi|hey|hello|thanks|thanks in advance|thank you|many thanks)[.!?,]*$/iu;
 
 const optional = /\b(?:(?:if|when|where) (?:it is )?(?:possible|feasible|practical)|if you can|prefer(?:s|red|ably)?|optional(?:ly)?)\b/iu;
@@ -139,9 +154,10 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 		const sentence = /[\p{L}\p{N}]$/u.test(source) ? source + '.' : source;
 		let text = edits.get(sentence);
 		if (text === undefined) {
-			const reply = await ask(sentenceEdit, {sentence}, sentenceFormat, units.length === 1);
+			const example = /\b(?:i|we) (?:need|want|require|would like)\b/iu.test(source) ? registerExample : concisionExample;
+			const reply = await ask([...sentenceEdit, example, editLimits].join(' '), {sentence}, sentenceFormat, units.length === 1);
 			if (typeof reply.text !== 'string' || !reply.text.trim()) throw invalid('A sentence edit is missing.');
-			text = reply.text;
+			text = restoreCountNotation(source, reply.text);
 			edits.set(sentence, text);
 		}
 		const safe = quantityFacts(source) === quantityFacts(text) && markersIn(source) === markersIn(text) &&
@@ -163,13 +179,15 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 		}
 		for (const pair of duplicates) {
 			if (!isObject(pair) || typeof pair.remove !== 'number' || typeof pair.keep !== 'number' ||
-				!clauses[pair.remove] || !clauses[pair.keep] || pair.keep >= pair.remove) {
+				!clauses[pair.remove] || !clauses[pair.keep]) {
 				throw invalid('A duplicate finding did not identify two source sentences.');
 			}
-			const discard = clauses[pair.remove].text, keep = clauses[pair.keep].text;
+			const first = Math.min(pair.remove, pair.keep), last = Math.max(pair.remove, pair.keep);
+			if (first === last) continue;
+			const discard = clauses[last].text, keep = clauses[first].text;
 			if (!markersIn(discard) && duplicateWords(discard) === duplicateWords(keep) &&
 				quantityFacts(discard) === quantityFacts(keep) && optional.test(discard) === optional.test(keep)) {
-				removed.add(pair.remove);
+				removed.add(last);
 			}
 		}
 		candidate = replaceSentences(edited, clauses, clauses.map(({text}, id) => removed.has(id) ? '' : text));
