@@ -47,3 +47,22 @@ test('returns ambiguous, missing or embedded prose anchors to review', () => {
     ['Example: `Retry 3 times.`', 'Retry 3 times.'],
   ]) assert.equal(prose(wording, before, 'Retry once.').status, 'review');
 });
+
+test('merges Step 3 Objective and Requirements changes in the repeated PostgreSQL example', () => {
+  const [{wording, originalSections}] = require('./results/inputs.json');
+  const requirements = originalSections.requirements.map(row => row.replace('retry 3 times', 'retry once'));
+  const objective = originalSections.objective[0].split('\n');
+  const expected = wording.split('\n')[0].replace('retry 3 times', 'retry once').replace('around 50k', 'around 10k');
+  for (const editedRows of [[0], [1], [0, 1]]) {
+    const revised = objective.map((row, i) => editedRows.includes(i) ? row.replace('around 50k', 'around 10k') : row);
+    for (const userEdits of [{objective: revised, requirements}, {requirements, objective: revised}]) {
+      assert.deepEqual(render({wording, originalSections, userEdits}), {status: 'ready', prompt: expected});
+    }
+  }
+});
+
+test('conflicting edits to the same row count require review', () => {
+  const [{wording, originalSections}] = require('./results/inputs.json');
+  const objective = originalSections.objective[0].split('\n').map((row, i) => row.replace('50k', i ? '20k' : '10k'));
+  assert.equal(render({wording, originalSections, userEdits: {objective}}).status, 'review');
+});

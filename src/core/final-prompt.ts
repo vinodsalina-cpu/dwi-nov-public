@@ -15,29 +15,55 @@ function foldRepeatedRequest(wording: string) {
   return isDeepStrictEqual(sentences.sort(), echoes.map(clean).sort()) ? first : wording;
 }
 
-// Step 3 stores edited rows without offsets. A single changed requirement can
-// be anchored to a complete source sentence after collapsing a verified echo.
-function replaceProseRequirement(wording: string, original: string[], replacement: string[]) {
-  if (original.length !== replacement.length ||
-      /^\s*(?:[-*+] |#{1,6} |>|\d+[.)] )/m.test(wording) || /[\x60~<>]/.test(wording)) return;
-  const changed = original.flatMap((value, index) => value === replacement[index] ? [] : [index]);
-  if (changed.length !== 1) return;
-  const index = changed[0];
-  const before = original[index];
-  const after = replacement[index];
-  if (!before.trim() || !after.trim() || /[\r\n]/.test(before + after) ||
-      original.includes(after) || original.lastIndexOf(before) !== original.indexOf(before)) return;
-  const source = foldRepeatedRequest(wording);
+type SourceEdit = {start: number; end: number; text: string};
+
+// Locate the whole reviewed row before narrowing it to the characters the author changed.
+function locateEdit(source: string, before: string, after: string, folded: boolean): SourceEdit | undefined {
+  if (!before.trim() || !after.trim()) return;
+  // A trailing echo can have a full stop that its first occurrence at EOF omitted.
+  if (folded && before.endsWith('.') && source.endsWith(before.slice(0, -1)) && !source.includes(before)) {
+    before = before.slice(0, -1);
+    if (after.endsWith('.')) after = after.slice(0, -1);
+  }
   const start = source.indexOf(before);
-  if (start < 0 || source.indexOf(before, start + 1) !== -1) return;
-  const end = start + before.length;
+  if (!before || start < 0 || source.indexOf(before, start + 1) !== -1) return;
   const prefix = source.slice(0, start);
-  const suffix = source.slice(end);
-  // Do not substitute a fragment inside a larger instruction or quotation.
+  const suffix = source.slice(start + before.length);
   if (prefix.trim() && !/(?:[.!?]\s+|\n[ \t\r]*\n[ \t]*)$/u.test(prefix)) return;
   if (suffix.trim() && !/^\s*\n[ \t\r]*\n/u.test(suffix) &&
       !(/[.!?]$/u.test(before) && /^\s/u.test(suffix) && /[.!?]$/u.test(after))) return;
-  return prefix + after + suffix;
+
+  let left = 0, right = 0;
+  const limit = Math.min(before.length, after.length);
+  while (left < limit && before[left] === after[left]) left++;
+  while (right < limit - left && before[before.length - 1 - right] === after[after.length - 1 - right]) right++;
+  return {start: start + left, end: start + before.length - right, text: after.slice(left, after.length - right)};
+}
+
+function renderProse(wording: string, original: ReviewFields, reviewed: ReviewFields, fields: (keyof ReviewFields)[]) {
+  const source = foldRepeatedRequest(wording);
+  const edits: SourceEdit[] = [];
+  for (const field of fields) {
+    const review = {status: 'review' as const, field};
+    if (!fieldHeadings[field] || /^\s*(?:[-*+] |#{1,6} |>|\d+[.)] )/m.test(wording) || /[\x60~<>]/.test(wording)) return review;
+    // The mappings editor displays multiline values as individual textarea rows.
+    const rows = (values: string[] = []) => values.flatMap(value => value.split(/\r?\n/));
+    const before = rows(original[field]), after = rows(reviewed[field]);
+    if (before.length !== after.length) return review;
+    for (const [i, row] of before.entries()) {
+      if (row === after[i]) continue;
+      const edit = locateEdit(source, row, after[i], source !== wording);
+      if (!edit || before.includes(after[i]) || before.indexOf(row) !== before.lastIndexOf(row)) return review;
+      if (edits.some(other => isDeepStrictEqual(other, edit))) continue;
+      if (edits.some(other => edit.start === other.start || (edit.start < other.end && other.start < edit.end))) return review;
+      edits.push(edit);
+    }
+  }
+  let prompt = source;
+  for (const {start, end, text} of edits.sort((a, b) => b.start - a.start)) {
+    prompt = prompt.slice(0, start) + text + prompt.slice(end);
+  }
+  return {status: 'ready' as const, prompt};
 }
 
 export function render({wording, originalSections, userEdits}: {wording: string; originalSections: ReviewFields; userEdits: ReviewFields}):
@@ -47,17 +73,13 @@ export function render({wording, originalSections, userEdits}: {wording: string;
   const changes = (Object.keys(userEdits) as (keyof ReviewFields)[]).filter(key =>
     !isDeepStrictEqual(userEdits[key], originalSections[key] ?? []));
   if (!changes.length) return {status: 'ready', prompt: foldRepeatedRequest(wording)};
+  if (changes.every(field => !lines.includes(fieldHeadings[field] + ':'))) return renderProse(wording, originalSections, userEdits, changes);
   for (const field of changes) {
     const replacement = userEdits[field]!;
     const original = originalSections[field] ?? [];
     const heading = fieldHeadings[field];
     if (!heading || /^(?:\s*\x60{3}|\s*~{3})/m.test(wording)) return {status: 'review', field};
     const starts = lines.flatMap((line, index) => line === heading + ':' ? [index] : []);
-    if (!starts.length && field === 'requirements') {
-      // Mixes of authored field changes require explicit anchors for each.
-      const prompt = changes.length === 1 ? replaceProseRequirement(wording, original, replacement) : undefined;
-      return prompt === undefined ? {status: 'review', field} : {status: 'ready', prompt};
-    }
     if (starts.length !== 1 || replacement.some(line => /[\r\n]/.test(line))) return {status: 'review', field};
     const start = starts[0] + 1;
     let end = start;
