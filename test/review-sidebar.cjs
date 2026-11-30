@@ -510,8 +510,16 @@ module.exports = async function verifySidebar() {
 		assert.equal(worker.readWorkerInput(panel.snapshot.version),undefined);
 		qa.el('mapping-back').click(); await qaReady(() => !panel.snapshot.mapping,'back after answers');
 		click('check-mapping'); await ensure(() => panel.snapshot.mapping?.answers?.length === 2,'same wording retains answers');
-		click('mapping-back'); await ensure(() => !panel.snapshot.mapping,'return to Step 3');
-		click('restore'); await ensure(() => panel.snapshot.phase === 'draft','new source clears answers');
+		const stamp = () => ({version: worker.getSnapshot().version, revision: worker.getSnapshot().revision});
+		const proposalId = worker.getSnapshot().rewrite.id;
+		assert.equal(worker.dispatch({...stamp(), type:'confirm-rewrite', proposalId, wording:'Publish the package after approval.'}).status, 'blocked');
+		assert.equal(worker.dispatch({...stamp(), type:'confirm-rewrite', proposalId, wording:reviewedWording}).status, 'accepted');
+		await ensure(() => worker.getSnapshot().rewrite.review.status === 'ready', 'composed prompt checked');
+		assert.equal(worker.readWorkerInput(worker.getSnapshot().version), undefined, 'checking is not approval');
+		assert.equal(worker.dispatch({...stamp(), type:'confirm-rewrite', proposalId, wording:reviewedWording}).status, 'accepted');
+		assert.equal(worker.readWorkerInput(worker.getSnapshot().version).wording, reviewedWording, 'approved worker input equals the copied prompt');
+		assert.equal(worker.dispatch({...stamp(), type:'restore'}).status, 'accepted');
+		await ensure(() => panel.snapshot.phase === 'draft','new source clears answers');
 		delete extension.parse.questions;
 		const replacementSource = 'Please review teh existing changes today.';
 		const replaceWord = (word, value) => {

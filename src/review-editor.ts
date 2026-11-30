@@ -5,8 +5,7 @@ import type { ReviewLogs } from './core/review-logs';
 import { parseStepId } from './core/step-id';
 import { ReviewWorkflow } from './core/review-workflow';
 import { inputHighlights } from './core/input-highlights';
-import { promptPreview, reviewedSections, withReviewedMapping } from './core/clarification';
-import { includeContextSources } from './core/context-sources';
+import { reviewedSections } from './core/clarification';
 import { mappingSections } from './core/mapping-summary';
 import { returnToInput } from './core/step-three';
 import type { ClarificationResources } from './clarification-resources';
@@ -152,12 +151,9 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			const mapping = state.mapping;
 			const frame = mapping && 'frame' in mapping ? mapping : undefined;
 			if (this.scratch && (!frame || frame.frame.id !== this.scratch.frameId || frame.editVersion !== this.scratch.editVersion)) this.scratch = undefined;
-			const preview = frame && promptPreview(frame, state.rewrite?.checkedWording ?? '');
+			const preview = frame && workflow.composedPrompt('mapping');
 			const stepThreeMapping = state.clarification?.mapping;
-			const readyPreview = state.clarification?.status === 'ready' && stepThreeMapping
-				? withReviewedMapping(stepThreeMapping.wording, stepThreeMapping.frame, stepThreeMapping.parsed) : undefined;
-			if (readyPreview?.text !== undefined) readyPreview.text = includeContextSources(readyPreview.text, workflow.contextSources);
-			if (preview?.text !== undefined) preview.text = includeContextSources(preview.text, workflow.contextSources);
+			const readyPreview = workflow.composedPrompt('ready');
 			return {...state, preview, readyPreview, clarificationSections: stepThreeMapping &&
 				mappingSections(stepThreeMapping.frame, stepThreeMapping.parsed, stepThreeMapping.wording),
 				tasks:taskLabels, modes:modalities, scratch:this.scratch?.value, sections: mapping && 'frame' in mapping

@@ -114,6 +114,26 @@ test('direct mapping and exact typed decisions use the same assessment interface
 	assert.deepEqual(activeDecisions(revised), []);
 });
 
+test('clarification answers and attached context are the exact approved worker input', async t => {
+	const s = harness(t, async (wording, _, id) => parsed(wording, id), undefined, 'Keep the shared link active for TBD days.');
+	await until(() => s.state()?.status === 'questions', 'duration question');
+	s.respond('14');
+	await until(() => s.state()?.status === 'ready', 'duration answer ready');
+	const prior = s.flow.contextSources;
+	assert.equal(s.flow.setContextSources(s.flow.stepIds[0], prior, [{id:'note', label:'Policy', category:'working-memory', content:'Preserve existing access.'}]), true);
+	await until(() => s.state()?.status === 'ready', 'context reassessed');
+	const composed = s.flow.composedPrompt('ready').text;
+	assert.match(composed, /14 days/u);
+	assert.match(composed, /Preserve existing access/u);
+	const proposalId = s.flow.snapshot.rewrite.id;
+	assert.equal(s.send('confirm-rewrite', {proposalId, wording:s.flow.snapshot.rewrite.proposed}).status, 'blocked');
+	assert.equal(s.send('confirm-rewrite', {proposalId, wording:composed}).status, 'accepted');
+	await until(() => s.flow.snapshot.rewrite.review.status === 'ready', 'composed wording checked');
+	assert.equal(s.flow.readWorkerInput(s.flow.snapshot.version), undefined);
+	assert.equal(s.send('confirm-rewrite', {proposalId, wording:composed}).status, 'accepted');
+	assert.equal(s.flow.readWorkerInput(s.flow.snapshot.version).wording, composed);
+});
+
 test('explicit alternatives use one multi-select question with application-owned Other validation', async () => {
 	const history = newHistory('Send status updates via one or more of: email, text messages, and in-app notifications.');
 	const map = async (wording, _, id) => parsed(wording,id);

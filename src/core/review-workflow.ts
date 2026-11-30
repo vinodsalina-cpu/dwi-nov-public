@@ -1,4 +1,4 @@
-import { clarificationQuestions, promptPreview, type Answer } from './clarification';
+import { clarificationQuestions, promptPreview, withReviewedMapping, type Answer } from './clarification';
 import type { LogCapture } from './review-logs';
 import { stepId } from './step-id';
 import type { HistorySide } from './action-history';
@@ -11,7 +11,7 @@ import { mapPrompt, readPromptMapping, taskLabel, taskLabels, type PromptMapping
 import { RequestReview, type DraftSnapshot, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
 import { applyEditResult, createEditRequest, createSourceSnapshot, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceSnapshot } from './edit-contract';
 import { createRewriteRequest } from './rewrite-request';
-import { attachedContextReferences, type ContextSource } from './context-sources';
+import { attachedContextReferences, includeContextSources, type ContextSource } from './context-sources';
 import { answerInput, validateAnswer, type FileAnswer } from './question-input';
 import { activeDecisions, assessStepThree, assessmentWording, commitAnswer, newHistory, restoreClarification, saveStepThreeMapping,
 	type ApprovedEvidence, type ClarificationHistory, type Reference, type Response, type StepThreeServices, type StepThreeState } from './step-three';
@@ -224,13 +224,14 @@ export class ReviewWorkflow {
 	private assessment?: { branch: number; controller: AbortController };
 	private assessmentTail: Promise<void> = Promise.resolve();
 	private restoredClarification = false;
+	private checkingComposedWording?: StepThreeState;
 	private get stepThree() { return this.clarifications.get(this.activeBranch); }
 	private get visibleClarification() {
 		const state = this.stepThree;
 		if (!this.services.stepThree || !state) return;
 		if (this.stage.phase === 'proposal' || this.stage.phase === 'confirmed') {
 			const review = this.stage.rewrite.review;
-			return state.history.wording === review.wording && review.status !== 'checking' ? state : undefined;
+			return this.checkingComposedWording === state || (state.history.wording === review.wording && review.status !== 'checking') ? state : undefined;
 		}
 		return this.restoredClarification ? state : undefined;
 	}
@@ -481,6 +482,21 @@ export class ReviewWorkflow {
 			}}),
 			workerInput: this.readWorkerInput(this.version),
 		});
+	}
+
+	/** The same source of truth feeds the copy preview and explicit worker approval. */
+	composedPrompt(kind: 'mapping' | 'ready') {
+		let result: {text?: string; message?: string; questions?: ReturnType<typeof clarificationQuestions>; pending?: ReturnType<typeof clarificationQuestions>[number]} | undefined;
+		if (kind === 'mapping' && this.mapping && 'frame' in this.mapping.result) {
+			result = promptPreview(this.mapping.result, this.mapping.proposal.checkedWording ?? '');
+		} else if (kind === 'ready') {
+			const clarification = this.visibleClarification;
+			if (clarification?.status === 'ready' && clarification.mapping) {
+				const {wording, frame, parsed} = clarification.mapping;
+				result = withReviewedMapping(wording, frame, parsed);
+			}
+		}
+		return result?.text === undefined ? result : {...result, text: includeContextSources(result.text, this.contextSources)};
 	}
 
 	readWorkerInput(version: number): WorkerInput | undefined {
@@ -987,9 +1003,10 @@ export class ReviewWorkflow {
 	}
 
 	/** Check an isolated candidate using exact edits, without mutating the user's draft or approving it. */
-	private checkWording(wording: string, seed?: readonly {prompt: string; quotes: string[]}[]): CommandResult {
+	private checkWording(wording: string, seed?: readonly {prompt: string; quotes: string[]}[], composed = false): CommandResult {
 		if (this.stage.phase !== 'proposal') return blocked;
-		this.cancelClarification();
+		this.checkingComposedWording = composed ? this.visibleClarification : undefined;
+		if (!composed) this.cancelClarification();
 		const proposal = this.stage.rewrite;
 		const candidate = new RequestReview('');
 		candidate.resume(this.rewriteBases.get(proposal.result)!);
@@ -1008,7 +1025,7 @@ export class ReviewWorkflow {
 				this.stage = { ...this.stage, rewrite: { ...this.stage.rewrite, review: { wording, status: 'ready', groups } } };
 				this.rewriteCheck = undefined;
 				const flagged = groups.map(group => JSON.stringify(wording.slice(group.start, group.end))).join(', ');
-				if ((!this.services.stepThree && groups.length) || !this.beginClarification(wording, seed)) {
+				if (composed || (!this.services.stepThree && groups.length) || !this.beginClarification(wording, seed)) {
 					this.commit(groups.length ? `Check the flagged wording: ${flagged}.` : undefined);
 				}
 			} catch {
@@ -1357,7 +1374,10 @@ export class ReviewWorkflow {
 				const wording = message.type === 'keep-draft' ? stage.rewrite.text : message.wording;
 				if (typeof wording !== 'string' || !wording.trim()) return { status: 'invalid', notice: 'Enter wording before confirming.' };
 				if (message.type === 'confirm-rewrite') {
-					if (stage.rewrite.review.wording !== wording || stage.rewrite.review.status === 'failed') return this.checkWording(wording);
+					const hasComposition = !!this.mapping || !!this.visibleClarification;
+					const composed = this.mapping ? this.composedPrompt('mapping') : this.composedPrompt('ready');
+					if (hasComposition && (!composed?.text || composed.text !== wording)) return {status: 'blocked', notice: 'Review and confirm the current composed prompt.'};
+					if (stage.rewrite.review.wording !== wording || stage.rewrite.review.status === 'failed') return this.checkWording(wording, undefined, hasComposition);
 					if (stage.rewrite.review.status !== 'ready') return blocked;
 				}
 				this.stage = { ...stage, phase: 'confirmed', rewrite: { ...stage.rewrite, confirmed: wording } };
