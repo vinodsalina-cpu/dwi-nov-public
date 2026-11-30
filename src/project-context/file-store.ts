@@ -43,10 +43,17 @@ async function writeFileDurable(path: string, data: string): Promise<void> {
 	try { await handle.writeFile(data, 'utf8'); await handle.sync(); } finally { await handle.close(); }
 }
 async function syncDirectory(path: string): Promise<void> {
-	try { const handle = await open(path, 'r'); try { await handle.sync(); } finally { await handle.close(); } }
-	catch (error) {
+	let handle;
+	try {
+		handle = await open(path, 'r');
+		await handle.sync();
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException)?.code ?? '';
 		// Directory fsync is unavailable on some supported Windows filesystems.
-		if (!['EINVAL', 'ENOTSUP', 'EISDIR', 'EBADF', 'ENOSYS'].includes((error as NodeJS.ErrnoException)?.code ?? '')) throw error;
+		if (handle && process.platform === 'win32' && code === 'EPERM') return;
+		if (!['EINVAL', 'ENOTSUP', 'EISDIR', 'EBADF', 'ENOSYS'].includes(code)) throw error;
+	} finally {
+		await handle?.close();
 	}
 }
 
