@@ -52,6 +52,13 @@ test('incomplete findings, missing variants, changed values or meaning, and lost
 	]) await assert.rejects(rewriteFormal(source,signal,scripted(replies)), /Formal rewrite stopped/);
 });
 
+test('lowercase sentence starts in plain prose receive separate occurrence IDs', async () => {
+	const source = request('retry once. retry once. use async if possible.');
+	const calls = [];
+	await rewriteFormal(source,signal,scripted([{findings:[]},{findings:[]},{findings:[]},{prompt:source.source.text}], calls));
+	assert.deepEqual(calls[0].input.sentences.map(s => s.text), ['retry once.', 'retry once.', 'use async if possible.']);
+});
+
 test('cancellation between passes stops the run', async () => {
 	const controller = new AbortController();
 	let calls = 0;

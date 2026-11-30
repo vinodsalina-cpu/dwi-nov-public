@@ -55,7 +55,9 @@ function protect({source}: EditRequest) {
 const segmenter = new Intl.Segmenter('en', {granularity: 'sentence'});
 function sentences(text: string) {
 	// Newlines delimit list items even when their authors omit terminal punctuation.
-	return text.split(/\r\n|[\r\n]/u).flatMap(line => [...segmenter.segment(line)].map(s => s.segment.trim()))
+	const lowerCaseStart = /(?<=[.!?])(?<!\b(?:e\.g|i\.e|etc|vs|mr|ms|dr|no)\.)\s+(?=\p{Ll})/u;
+	return text.split(/\r\n|[\r\n]/u).flatMap(line => [...segmenter.segment(line)]
+		.flatMap(s => s.segment.trim().split(lowerCaseStart)))
 		.filter(Boolean).map((text, index) => ({id: index + 1, text}));
 }
 
