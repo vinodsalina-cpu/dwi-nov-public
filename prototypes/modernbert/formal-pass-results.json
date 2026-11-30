@@ -1,0 +1,256 @@
+{
+  "coldFirstPromptMs": {
+    "shared": 789.455376,
+    "separate": 725.1932919999999
+  },
+  "results": [
+    {
+      "source": "Test the export. Test the export.",
+      "obligations": [
+        "Test the export"
+      ],
+      "original": {
+        "text": "Test the export. Test the export.",
+        "findings": [],
+        "samplesMs": [
+          0.07216700000026322,
+          0.05249999999978172,
+          0.04516600000079052,
+          0.04741600000033941,
+          0.042207999999845924,
+          0.039958000000297034,
+          0.03891699999985576,
+          0.039083000001483015
+        ],
+        "medianMs": 0.04368700000031822,
+        "obligationsPreserved": [
+          "Test the export"
+        ]
+      },
+      "shared": {
+        "text": "Test the export.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ],
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          155.19262500000013,
+          144.49429199999986,
+          151.17070800000056,
+          145.73191599999973,
+          144.77637500000037,
+          144.9746670000004,
+          142.0773339999996,
+          148.87145899999996
+        ],
+        "medianMs": 145.35329150000007,
+        "obligationsPreserved": [
+          "Test the export"
+        ]
+      },
+      "separate": {
+        "text": "Test the export.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ],
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          183.43666600000006,
+          194.80700000000024,
+          182.55887600000005,
+          187.35516600000028,
+          192.96479199999976,
+          192.257791,
+          187.5296249999992,
+          191.17758400000093
+        ],
+        "medianMs": 189.35360450000007,
+        "obligationsPreserved": [
+          "Test the export"
+        ]
+      }
+    },
+    {
+      "source": "Test the export. Test the export on Windows too.",
+      "obligations": [
+        "Test the export generally",
+        "Include a Windows export test as additional coverage"
+      ],
+      "original": {
+        "text": "Test the export. Test the export on Windows too.",
+        "findings": [],
+        "samplesMs": [
+          0.05425000000013824,
+          0.10608300000012605,
+          0.044082999999773165,
+          0.03900000000066939,
+          0.04533300000002782,
+          0.043541999999433756,
+          0.03708399999959511,
+          0.036416999999346444
+        ],
+        "medianMs": 0.04381249999960346,
+        "obligationsPreserved": [
+          "Test the export generally",
+          "Include a Windows export test as additional coverage"
+        ]
+      },
+      "separate": {
+        "text": "Test the export. Test the export on Windows too.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ],
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          233.81029200000012,
+          234.37183400000004,
+          238.7159590000001,
+          233.183,
+          238.89870900000005,
+          231.5220420000005,
+          231.79291700000067,
+          227.0757909999993
+        ],
+        "medianMs": 233.49664600000006,
+        "obligationsPreserved": [
+          "Test the export generally",
+          "Include a Windows export test as additional coverage"
+        ]
+      },
+      "shared": {
+        "text": "Test the export. Test the export on Windows too.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ],
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          180.71279200000026,
+          175.426375,
+          178.8432499999999,
+          176.37937500000044,
+          173.99625000000015,
+          175.11120800000026,
+          170.83874999999898,
+          175.22795899999983
+        ],
+        "medianMs": 175.32716699999992,
+        "obligationsPreserved": [
+          "Test the export generally",
+          "Include a Windows export test as additional coverage"
+        ]
+      }
+    },
+    {
+      "source": "Update the export and keep CSV quoting as it is, but do not deploy until I approve.",
+      "obligations": [
+        "Update the export",
+        "Preserve existing CSV quoting",
+        "Withhold deployment until the author approves"
+      ],
+      "original": {
+        "text": "Update the export and keep CSV quoting as it is, but do not deploy until I approve.",
+        "findings": [],
+        "samplesMs": [
+          0.2294170000000122,
+          0.10958299999947485,
+          0.09525000000030559,
+          0.10700000000088039,
+          0.0962920000001759,
+          0.10833300000012969,
+          0.11254100000041944,
+          0.08541599999989558
+        ],
+        "medianMs": 0.10766650000050504,
+        "obligationsPreserved": [
+          "Update the export",
+          "Preserve existing CSV quoting",
+          "Withhold deployment until the author approves"
+        ]
+      },
+      "shared": {
+        "text": "Update the export and keep CSV quoting as it is, but do not deploy until I approve.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          140.14320799999996,
+          139.0082080000002,
+          138.35983300000044,
+          138.41879199999948,
+          144.8289589999995,
+          139.8842910000003,
+          144.7208759999994,
+          150.2505000000001
+        ],
+        "medianMs": 140.01374950000013,
+        "obligationsPreserved": [
+          "Update the export",
+          "Preserve existing CSV quoting",
+          "Withhold deployment until the author approves"
+        ]
+      },
+      "separate": {
+        "text": "Update the export and keep CSV quoting as it is, but do not deploy until I approve.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          211.72400000000016,
+          204.07837500000005,
+          209.48420799999985,
+          215.91600000000017,
+          202.484958,
+          212.82274999999936,
+          202.53170899999895,
+          206.91545899999983
+        ],
+        "medianMs": 208.19983349999984,
+        "obligationsPreserved": [
+          "Update the export",
+          "Preserve existing CSV quoting",
+          "Withhold deployment until the author approves"
+        ]
+      }
+    }
+  ]
+}

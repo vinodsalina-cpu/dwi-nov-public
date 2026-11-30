@@ -1,3 +1,4 @@
+import { probes, type Probe } from './formal-probes';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -132,7 +133,34 @@ export async function openModernBert(bundle: string) {
 				throw error;
 			}
 		}
-		return { infer, dispose };
+		const plainIds = async (text: string) => (await tokenizer.encode(text, null, {addSpecialTokens:false})).getIds();
+		async function probe(sentences: string[], kinds: Probe[]) {
+			// Tokenize source separately from the masks so a literal "[MASK]" cannot become a question.
+			const ids = await plainIds(sentences.map((sentence, i) => (i + 1) + '. ' + sentence).join('\n'));
+			const positions: number[] = [];
+			const checkLength = () => {
+				if (ids.length + 2 > recipe.max_tokens) throw new Unsupported('length', 'Formal analysis exceeds the model context.');
+			};
+			checkLength();
+			for (let i = 0; i < sentences.length; i++) {
+				for (const kind of kinds) {
+					ids.push(...await plainIds('\nSentence ' + (i + 1) + '. ' + probes[kind] + ' Answer:'));
+					positions.push(ids.length);
+					ids.push(maskId!);
+					checkLength();
+				}
+			}
+			const cls = tokenizerData.added_tokens.find(t => t.content === '[CLS]')?.id;
+			const sep = tokenizerData.added_tokens.find(t => t.content === '[SEP]')?.id;
+			if (cls === undefined || sep === undefined) throw new Error('Missing boundary tokens.');
+			const output = await encode([cls, ...ids, sep], positions.map(p => p + 1),
+				new Float32Array(positions.length * width), 'insertion_logits');
+			const [yes, no] = await Promise.all([plainIds(' yes'), plainIds(' no')]);
+			if (yes.length !== 1 || no.length !== 1) throw new Error('Expected single-token probe labels.');
+			const logits = data(output);
+			return positions.map((_, i) => logits[i * output.dims[1] + yes[0]] > logits[i * output.dims[1] + no[0]]);
+		}
+		return { infer, probe, dispose };
 	} catch (error) {
 		await dispose();
 		throw error;

@@ -4,12 +4,15 @@
 
 After the existing spelling, grammar and punctuation review, run formal rewriting as a mandatory first substep for every new review. “Formal” means standard, clear wording appropriate to a developer request; it does not mean adding politeness, a template, new requirements or guessed facts. The person reviews and can edit or keep the source. The next substep uses explicitly attached context to resolve missing information and asks focused questions when needed. Only after answers are recorded does the final mapping analyze the resulting wording. The existing typed question controls and explicit approval remain in use.
 
-## Formal rewrite
+## Local Qwen formal rewrite
+
+This flow runs when `dwiNov.formalRewrite` is set to `ollama`. The bundled engines are described in the comparison below.
 
 1. Segment the reviewed text at sentence boundaries and retain the separators and protected literals.
 2. Send one sentence at a time to local Ollama Qwen (`qwen3.5:0.8b`). Correct grammar, capitalization and punctuation, and split complex or run-on sentences while preserving meaning and voice. Each call sees only its own sentence. Keep the original sentence if its edit changes a protected literal, quantity or optional qualifier.
 3. Join the edits in source order. A separate coherence pass identifies complete sentences whose removal leaves the same meaning and readable prose. The host removes exact repeats and checks model-suggested pairs for matching wording and qualifiers before applying them. This retains distinct conditions, scopes and alternatives.
 4. Check the result against the original, including quantities and protected literals. The author can review the candidate or keep the original. A failed model call keeps the draft available for retry.
+
 
 ## Next substeps — attached context and questions
 
@@ -37,6 +40,22 @@ Keep the exact source as a selectable original variant. For the experiment, reta
 The earlier analysis prototype reads the entire prompt for each deviation kind and combines the findings by occurrence. Its shared-pass alternative reads the entire prompt once and can assign several findings to a clause. Both then rewrite affected clauses, assemble the prompt and check consequential changes against the original. Those later operations still count toward elapsed time.
 
 Compare both on the same model, CPU, inputs and downstream checks. Present variants to a reviewer without revealing the method. Record clarity against the original, preservation of each named obligation, readiness for review and wall-clock time from submission to a reviewable result. Report failed attempts and cold and warm runs separately. The measured v13 KEEP baseline provides a third point of reference. The current Qwen formal rewrite uses a different backend from v13, so a comparison across those backends measures the complete systems and cannot isolate the effect of pass count.
+
+### Bundled v13 comparison on Linux ARM64, 2026-11-30
+
+The extension setting `dwiNov.formalRewrite` selects `bundled-shared` (default), `bundled-separate`, or the previous `ollama` engine. Both bundled modes use the same v13 encoder and edit heads on CPU. The shared mode scores one masked yes/no answer per sentence and deviation kind in one encoder invocation. The separate mode groups those same questions by kind and runs three encoder invocations. These are uncalibrated uses of the insertion vocabulary projection. Flagged sentences go through the bundled editor, and the assembled text goes through the editor once more. The host can fold adjacent verbatim repeats in plain prose when the repeat flag is present. The final edit contract checks source identity and protected occurrences. The original remains available for approval.
+
+| Original control | Shared pass | Separate passes | Obligations preserved by each of the three |
+| --- | --- | --- | --- |
+| Test the export. Test the export. (0.044 ms) | Test the export. (145 ms) | Test the export. (189 ms) | Test the export. Both candidates removed the duplicate. |
+| Test the export. Test the export on Windows too. (0.044 ms) | Test the export. Test the export on Windows too. (175 ms) | Test the export. Test the export on Windows too. (233 ms) | General export test and additional Windows coverage. |
+| Update the export and keep CSV quoting as it is, but do not deploy until I approve. (0.108 ms) | Update the export and keep CSV quoting as it is, but do not deploy until I approve. (140 ms) | Update the export and keep CSV quoting as it is, but do not deploy until I approve. (208 ms) | Update the export, preserve existing CSV quoting, and withhold deployment until the author approves. |
+
+Both modes marked all five sentences for all three deviations, including repetition on first sentences. The one visible improvement came from the host's exact-repeat rule. Neither mode clarified the dense instruction. These three cases establish that the shared pass delivered the same wording faster once the worker was warm. The experiment used no independent blinded clarity rating.
+
+Times are medians of eight runs per cell in the same Linux ARM64 container (two configured vCPUs, 3 GiB). The two modes share one warmed worker and alternate execution order. Timing covers creation of the source request through validation of the final edit, including IPC and all inference. The original control measures request creation and validation of unchanged text. Timings exclude the VS Code interface and the subsequent clarification and mapping steps. A separate first request with a fresh worker on the duplicate took 789 ms shared and 725 ms separate, one observation each.
+
+Reproduce from the bundled build with `pnpm exec node prototypes/modernbert/compare-formal-passes.cjs`. The harness checks the original and matches candidate text against obligation-reviewed wordings. New wording requires review. [Raw timings, flags, prompts and outputs](../prototypes/modernbert/formal-pass-results.json)
 
 ## Starting examples for evaluation
 
