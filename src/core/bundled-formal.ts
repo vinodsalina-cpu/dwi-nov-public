@@ -48,12 +48,19 @@ function usableNativeEdit(source: string, result: {text: string; changes: readon
 	const operators = (text: string) => text.toLowerCase().match(
 		/\b(?:do not|don't|dont|not|never|only|unless|before|after|until|if|possible|around|about|once|twice|\d+(?:[.,]\d+)*[km%]?)\b/gu) ?? [];
 	if (operators(source).join('|') !== operators(result.text).join('|') || !sameQuotedText(source, result.text)) return false;
+	// A path transfer verb defines the operation on both protected paths.
+	const pathTransfers = (text: string) => Array.from(text.matchAll(/\b(rename|move|copy)\s+`[^`]+`\s+to\s+`[^`]+`/giu),
+		match => match[0].replace(/^\w+/u, match[1].toLowerCase()));
+	if (pathTransfers(source).some(transfer => !pathTransfers(result.text).includes(transfer))) return false;
 	return !result.changes.some(change => {
-		if (change.text || !change.rangeLength) return false;
 		const start = change.rangeOffset, end = start + change.rangeLength;
-		const withinWord = (offset: number) => /[\p{L}\p{N}]$/u.test(source.slice(0, offset)) &&
-			/^[\p{L}\p{N}]/u.test(source.slice(offset));
-		return withinWord(start) || withinWord(end);
+		const leftWord = (offset: number) => /[\p{L}\p{M}\p{N}]$/u.test(source.slice(0, offset));
+		const rightWord = (offset: number) => /^[\p{L}\p{M}\p{N}]/u.test(source.slice(offset));
+		if (!change.text) return change.rangeLength > 0 && (
+			leftWord(start) && rightWord(start) || leftWord(end) && rightWord(end) || leftWord(start) && rightWord(end));
+		const joinsLeft = leftWord(start) && !rightWord(start) && /^[\p{L}\p{M}\p{N}]/u.test(change.text);
+		const joinsRight = rightWord(end) && !leftWord(end) && /[\p{L}\p{M}\p{N}]$/u.test(change.text);
+		return joinsLeft || joinsRight;
 	});
 }
 
@@ -66,20 +73,26 @@ export async function bundledFormal(worker: Pick<ModernBertWorker,'probe'|'rewri
 	signal.throwIfAborted();
 	if (!original.trim()) return {original, result:proposal(request, original), findings:[]};
 	const passes = strategy === 'shared' ? [kinds] : kinds.map(kind => [kind]);
-	for (const pass of passes) {
-		const flags = await worker.probe(rows, pass, signal);
+	async function probeRows(start: number, end: number, pass: Probe[]) {
+		signal.throwIfAborted();
+		const flags = await worker.probe(rows.slice(start, end), pass, signal);
 		if (!Array.isArray(flags)) {
-			if (flags && typeof flags === 'object' && 'unsupported' in flags) {
-				const result: EditSkillResult = {schemaVersion:1, jobId:request.jobId, source:sourceRef(request.source),
-					kind:'unsupported', reason:'length', message:'Formal analysis exceeds the bundled model context.'};
-				return {original, result, findings:[]};
+			if (flags && typeof flags === 'object' && 'unsupported' in flags && flags.unsupported === 'length') {
+				// Keep shared probes per sentence group. An overlong single row can
+				// stay in the request without asking the model to edit that row.
+				if (end - start === 1) return;
+				const middle = start + Math.floor((end - start) / 2);
+				await probeRows(start, middle, pass);
+				await probeRows(middle, end, pass);
+				return;
 			}
 			throw new Error('Bundled formal analysis failed.');
 		}
-		if (flags.length !== rows.length * pass.length || flags.some(flag => typeof flag !== 'boolean'))
+		if (flags.length !== (end - start) * pass.length || flags.some(flag => typeof flag !== 'boolean'))
 			throw new Error('Invalid bundled formal observations.');
-		flags.forEach((flag, i) => { if (flag) findings[Math.floor(i / pass.length)].add(pass[i % pass.length]); });
+		flags.forEach((flag, i) => { if (flag) findings[start + Math.floor(i / pass.length)].add(pass[i % pass.length]); });
 	}
+	for (const pass of passes) await probeRows(0, rows.length, pass);
 
 	async function edit(text: string, id: string, flags?: ReadonlySet<Probe>) {
 		const input = createRewriteRequest({text, revision:request.source.revision}, request.source.id, request.jobId + '-' + id);

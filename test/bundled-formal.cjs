@@ -65,3 +65,41 @@ test('bundled formal review ignores a new quote around the entire request', asyn
   const compared = await bundledFormal(worker, request, new AbortController().signal, 'shared');
   assert.equal(compared.result.kind, 'unchanged');
 });
+
+test('retry an over-budget shared probe with smaller sentence groups', async () => {
+  const text = 'Check the source. Keep the number. Send the report.';
+  const request = createRewriteRequest({text, revision:0}, 'regression', 'budget');
+  const calls = [];
+  const worker = {
+    probe: async (rows, kinds) => {
+      calls.push(rows);
+      return rows.length > 1 ? {unsupported:'length'} : kinds.map(() => false);
+    },
+    formalVerb: async () => 'provide',
+    rewrite: async r => ({schemaVersion:1, jobId:r.jobId, source:sourceRef(r.source), kind:'unchanged'}),
+  };
+  const result = await bundledFormal(worker, request, new AbortController().signal, 'shared');
+  assert.equal(result.result.kind, 'unchanged');
+  assert.deepEqual(calls.filter(rows => rows.length === 1).flat(), sentences(text).map(row => row.text));
+});
+
+test('preserve word boundaries and the operation on case-sensitive paths', async () => {
+  for (const [text, start, length, replacement] of [
+    ['Envíame el informe antes del martes.', 18, 0, 'review'],
+    ['rename `src/report.ts` to `src/Report.ts`', 0, 6, 'Update'],
+  ]) {
+    const request = createRewriteRequest({text, revision:0}, 'regression', 'meaning');
+    const worker = {
+      probe: async (rows, kinds) => rows.flatMap(() => kinds.map(() => false)),
+      formalVerb: async () => 'provide',
+      rewrite: async r => {
+        const edit = length ? {kind:'replace', range:sourceRange(r.source, start, start + length)} :
+          {kind:'insert', at:r.source.boundaries.find(boundary => boundary.offset === start).id};
+        return {schemaVersion:1, jobId:r.jobId, source:sourceRef(r.source), kind:'proposal',
+          edits:[{id:'damaging', ...edit, content:[{kind:'text', text:replacement}]}]};
+      },
+    };
+    const result = await bundledFormal(worker, request, new AbortController().signal, 'shared');
+    assert.equal(applyEditResult(request, result.result).value.text, text);
+  }
+});

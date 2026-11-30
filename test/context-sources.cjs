@@ -118,3 +118,20 @@ test('open project decisions use distinct candidate values and concrete cross-fi
 	assert.deepEqual(gaps([doc('api.md','GET /v1/orders'), sql]).map(g => g.field), ['Connection retry scope']);
 	assert.deepEqual(gaps([api, doc('schema.sql', 'CREATE TABLE t (name text);'), setting]).map(g => g.field), ['Connection retry scope']);
 });
+
+test('a closing action follows approved required notes and reports unavailable sources', () => {
+  const {resolveAttachedContext} = require('../out/core/context-sources');
+  const wording = 'Write a short update. Use the approved launch notes. Conclude with the client’s next step. Ask me if the notes leave it open.';
+  const chosen = {id:'notes', label:'launch-notes.md', category:'repository', approved:true, content:'Client next action: Review the revised schedule.'};
+  const stale = {id:chosen.id, label:chosen.label, category:chosen.category, approved:true, unavailable:true};
+  const glossary = {id:'glossary', label:'glossary.md', category:'repository', approved:true, unavailable:true};
+  const result = resolveAttachedContext(wording,[chosen,glossary]);
+  assert.equal(result.blocked,undefined);
+  assert.equal(result.gaps.length,0);
+  assert.deepEqual(result.resolved[0].candidate, {value:'Review the revised schedule.', sources:[
+    {sourceId:'notes', label:chosen.label, excerpt:chosen.content},
+  ]});
+  assert.match(resolveAttachedContext(wording,[stale,glossary]).blocked,/launch-notes\.md/);
+  assert.doesNotMatch(resolveAttachedContext(wording,[stale,glossary]).blocked,/glossary/);
+  assert.match(resolveAttachedContext(wording,[{...chosen, approved:undefined}]).blocked,/launch notes/);
+});

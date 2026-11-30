@@ -12,7 +12,7 @@ import { mapPrompt, readPromptMapping, taskLabel, taskLabels, type PromptMapping
 import { RequestReview, type DraftSnapshot, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
 import { applyEditResult, createEditRequest, createSourceSnapshot, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceInput, type SourceSnapshot } from './edit-contract';
 import { createRewriteRequest } from './rewrite-request';
-import { attachedContextGaps, attachedContextReferences, includeContextSources, resolveAttachedContext, type ContextSource } from './context-sources';
+import { applyContextBindings, attachedContextGaps, attachedContextReferences, includeContextSources, requiredClientNotes, resolveAttachedContext, type ContextSource } from './context-sources';
 import { answerInput, validateAnswer, type FileAnswer } from './question-input';
 import { contextQuestion, activeDecisions, assessStepThree, assessmentWording, commitAnswer, newHistory, restoreClarification, saveStepThreeMapping,
 	type ApprovedEvidence, type ClarificationHistory, type Reference, type Response, type StepThreeServices, type StepThreeState } from './step-three';
@@ -414,8 +414,10 @@ export class ReviewWorkflow {
 			Array.isArray(value.past) && value.past.every(validSnapshot) && Array.isArray(value.future) && value.future.every(validSnapshot);
 		const validContext = (value: unknown): value is ContextSource[] => Array.isArray(value) && value.every(item => record(item) &&
 			typeof item.id === 'string' && typeof item.label === 'string' && categories.includes(String(item.category)) &&
-			(['connectors', 'mcp'].includes(String(item.category)) || typeof item.content === 'string') &&
-			(!('content' in item) || typeof item.content === 'string'));
+			(item.approved === undefined || item.approved === true) &&
+			(item.unavailable === true ? item.approved === true && !('content' in item) :
+				(['connectors', 'mcp'].includes(String(item.category)) || typeof item.content === 'string') &&
+				(!('content' in item) || typeof item.content === 'string')));
 		let checkpoint: ReviewCheckpoint;
 		if (input === null) {
 			checkpoint = { schemaVersion: 1, initial: { text: '', approvals: [], choices: [], repeatedWords: [], inTextReview: false, reviewed: false },
@@ -548,7 +550,7 @@ export class ReviewWorkflow {
 		if (!frame) return;
 		const result = mapped ? promptPreview(mapped, proposal.checkedWording ?? '') :
 			{questions:[], pending:undefined, ...withReviewedMapping(reviewed!.wording, frame, reviewed!.parsed)};
-		const text = result.text === undefined ? undefined : includeContextSources(result.text, this.contextSources);
+		const text = result.text === undefined ? undefined : includeContextSources(applyContextBindings(result.text, frame.bindings), this.contextSources);
 		const check = proposal.review;
 		const approval = text === undefined ? 'unavailable' : stage.phase === 'confirmed' && stage.rewrite.confirmed === text ? 'approved' :
 			check.wording !== text ? 'needs-check' : check.status === 'checking' ? 'checking' :
@@ -681,14 +683,14 @@ export class ReviewWorkflow {
 		const attached = attachedContextReferences(wording, sources);
 		const project = await this.services.stepThree?.context?.(wording, signal);
 		signal.throwIfAborted();
-		const {gaps, resolved} = resolveAttachedContext(original, sources);
-		if (!attached.length && !gaps.length) return {...(project ?? {relevance: 'unknown', references: []}), resolved};
+		const {gaps, resolved, blocked} = resolveAttachedContext(original, sources);
+		if (!attached.length && !gaps.length) return {...(project ?? {relevance: 'unknown', references: []}), resolved, blocked};
 		const references = [...attached];
 		for (const item of project?.references ?? []) {
 			if (references.length === 3) break;
 			if (!references.some(reference => reference.label === item.label && reference.excerpt === item.excerpt)) references.push(item);
 		}
-		return {relevance: 'match', references, gaps, resolved};
+		return {relevance: 'match', references, gaps, resolved, blocked};
 	}
 
 	clarificationResource(version: unknown, id: unknown, field?: unknown) {
@@ -1466,7 +1468,7 @@ export class ReviewWorkflow {
 			case 'confirm-rewrite': case 'keep-draft': {
 				if (!index(message.proposalId)) return invalid;
 				if (stage.phase !== 'proposal' || stage.rewrite.id !== message.proposalId) return blocked;
-				if (this.services.stepThree && this.contextSources.length &&
+				if (this.services.stepThree && (this.contextSources.length || requiredClientNotes(stage.rewrite.review.wording)) &&
 					(stage.rewrite.review.status === 'checking' || message.type === 'keep-draft' && clarification &&
 						(clarification.status !== 'ready' || clarification.mapping?.frame.bindings?.length))) return blocked;
 				const stamped = message.type === 'confirm-rewrite' && 'frameId' in message;

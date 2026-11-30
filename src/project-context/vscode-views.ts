@@ -649,22 +649,25 @@ export class ProjectContextViews implements vscode.TreeDataProvider<Node>, vscod
 		if (!project || !isProjectValue(project.value) || !project.value.approvedContext || !isApprovedContext(project.value.approvedContext)) return [];
 		const approved = project.value.approvedContext;
 		const currentBasis = await this.checkoutFingerprint(entry.root!);
-		if (currentBasis !== approved.basisFingerprint) {
-			await vscode.window.showInformationMessage('Approved context basis is now stale; review sources before attaching.');
-			return [];
-		}
 		const setup = readProjectSetup(project.value.draftSetup);
-		const categories = new Map(setup.sources.map(source => [source.id, source.category]));
+		const configured = new Map(setup.sources.map(source => [source.id, source]));
 		const stale: string[] = [];
 		const valid: RuntimeContextSource[] = [];
 		for (const source of this.orderedExcerpts(setup, approved.sources)) {
-			if (!await this.validateSetupExcerpt(entry.root!, setup, source)) { stale.push(source.reference); continue; }
-			const category = categories.get(source.sourceId ?? '') ?? 'documents';
+			const settings = source.sourceId ? configured.get(source.sourceId) : undefined;
+			if (source.sourceId && !settings?.enabled) continue;
+			const category = settings?.category ?? 'documents';
 			if (category === 'connectors' || category === 'mcp') continue;
 			const id = `${projectId}:${source.sourceId ?? createHash('sha256').update(source.reference).digest('hex')}`;
-			valid.push({ id, label: source.reference, category, content: source.excerpt });
+			const attachment = {id, label:source.reference, category, approved:true as const};
+			if (currentBasis !== approved.basisFingerprint || !await this.validateSetupExcerpt(entry.root!, setup, source)) {
+				stale.push(source.reference);
+				valid.push({...attachment, unavailable:true});
+			} else valid.push({...attachment, content:source.excerpt});
 		}
-		if (stale.length) await vscode.window.showWarningMessage(`Some approved context sources changed or were disabled and were not attached: ${stale.join(', ')}`);
+		if (stale.length) void vscode.window.showWarningMessage(
+			`Approved sources unavailable: ${stale.join(', ')}. Restore the files or review replacement excerpts.`, 'Review project sources')
+			.then(choice => { if (choice) void vscode.commands.executeCommand('dwi.projectContext.reviewContext'); });
 		return valid;
 	}
 

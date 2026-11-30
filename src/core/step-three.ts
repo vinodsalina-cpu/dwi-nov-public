@@ -9,7 +9,7 @@ export const recoveryLimit = 3;
 export const returnToInput = 'More detail is needed. Revise an answer or edit the wording to continue.';
 export type Reference = { label: string; excerpt: string };
 export type ApprovedEvidence = { relevance: 'match' | 'none' | 'unknown'; references: readonly Reference[]; gaps?: readonly ContextGap[];
-	resolved?: ReturnType<typeof resolveAttachedContext>['resolved'] };
+	resolved?: ReturnType<typeof resolveAttachedContext>['resolved']; blocked?: string };
 export type Question = {
 	id: string; prompt: string; control: AnswerSpec; blocking: boolean; quotes: string[];
 	reference?: Reference; recovery?: true; replaces?: { start: number; end: number; choices?: Record<string, string>; inline?: true };
@@ -202,6 +202,7 @@ export async function assessStepThree(history: ClarificationHistory, services: S
 	delete history.terminal;
 	const context = await (services.context?.(wording, signal) ?? Promise.resolve(noEvidence));
 	signal.throwIfAborted();
+	if (context.blocked) return {status:'blocked', severity:'critical', total:history.path.length, message:context.blocked};
 	const parsed = await services.map(wording, signal, id);
 	signal.throwIfAborted();
 	let mapping = {frame: parsed, parsed, wording, editVersion: 0};

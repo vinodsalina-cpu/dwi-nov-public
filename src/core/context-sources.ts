@@ -1,4 +1,5 @@
 import type { Reference } from './step-three';
+import type { ContextBinding } from './prompt-mapping';
 
 // Source categories from the earlier DWI Project Context app.
 export const contextCategories = {
@@ -11,8 +12,9 @@ export const contextCategories = {
 } as const;
 
 type ContextCategory = keyof typeof contextCategories;
-export type ContextSource = Readonly<{ id: string; label: string }> & (
+export type ContextSource = Readonly<{ id: string; label: string; approved?: true }> & (
 	| Readonly<{ category: Exclude<ContextCategory, 'connectors' | 'mcp'>; content: string }>
+	| Readonly<{ category: Exclude<ContextCategory, 'connectors' | 'mcp'>; unavailable: true }>
 	| Readonly<{ category: 'connectors' | 'mcp' }>
 );
 
@@ -22,7 +24,7 @@ const commonTerms = new Set(['about', 'after', 'and', 'are', 'before', 'change',
 	'file', 'for', 'from', 'have', 'into', 'make', 'not', 'please', 'should', 'specific', 'that', 'the',
 	'then', 'there', 'thing', 'this', 'update', 'using', 'was', 'what', 'when', 'which', 'will', 'with',
 	'would', 'your']);
-const contextTerms = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) ?? [];
+const contextTerms = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) ?? [];
 
 export function mergeContextSources(current: readonly ContextSource[], added: readonly ContextSource[]) {
 	const next = current.filter(item => !added.some(source => source.category === item.category && source.id === item.id)).concat(added);
@@ -67,14 +69,32 @@ const destinationField = 'postgresql destination table';
 const destinationAction = /\b(?:save|write|store|insert|load)\b[^.!?\n]*?\bpostgres(?:ql)?(?:\s+database)?\b/giu;
 const retryAction = /\bretry\b(?:\s+(once|twice|\d+\s+times?)\b)?/giu;
 
+export const clientNextAction = 'Client next action';
+const clientEnding = /\b(?:end|close|finish|conclude)\b[^.!?\n]{0,140}\b(?:client(?:['’]s)?\b[^.!?\n]{0,70}\bnext\b|next (?:action|step)\b[^.!?\n]{0,50}\bclient\b)[^.!?\n]*/giu;
+const askForAction = /(?:If (?:the )?notes?[^.!?\n]{0,100}\b(?:ask|check with) me|(?:Ask|Check with) me if (?:the )?notes?[^.!?\n]{0,100})[.!?]?/iu;
+
+export function requiredClientNotes(wording: string) {
+	const notes = /\b(?:use|follow|consult|refer to|rely on|draw from)\s+(?:the\s+)?approved\s+([\p{L}\p{N} -]{0,90}?\bnotes?)\b/iu.exec(wording);
+	return notes && contextAction(clientNextAction, wording) && askForAction.test(wording) ? notes[1] : undefined;
+}
+
+export function applyContextBindings(text: string, bindings: readonly ContextBinding[] | undefined) {
+	const closing = bindings?.find(binding => binding.field === clientNextAction);
+	if (!closing) return text;
+	const answer = '\n\n' + clientNextAction + ': ' + closing.value;
+	const body = closing.decision && text.endsWith(answer) ? text.slice(0, -answer.length) : text;
+	return body.replace(askForAction, '').trimEnd() + '\n\nEnd the update with this client action: ' + closing.value;
+}
+
 export function contextAction(field: string, wording: string): {
 	kind: 'target' | 'condition' | 'scope'; action: ActionOccurrence; quantity?: number;
 } | undefined {
 	const name = field.toLowerCase();
-	const kind = name === destinationField ? 'target' : name === 'existing id policy' ? 'condition' :
+	const closing = name === clientNextAction.toLowerCase();
+	const kind = name === destinationField || closing ? 'target' : name === 'existing id policy' ? 'condition' :
 		name === 'connection retry scope' ? 'scope' : undefined;
 	if (!kind) return;
-	const [match, another] = wording.matchAll(kind === 'scope' ? retryAction : destinationAction);
+	const [match, another] = wording.matchAll(closing ? clientEnding : kind === 'scope' ? retryAction : destinationAction);
 	if (!match || another) return;
 	const quote = match[0], start = match.index;
 	const count = match[1]?.toLowerCase();
@@ -88,6 +108,14 @@ export function resolveAttachedContext(wording: string, sources: readonly Contex
 	type Field = { field: string; open?: Reference; prompt?: string; choices?: string[]; values: Map<string, SourceCitation[]> };
 	const fields = new Map<string, Field>();
 	const documents = sources.filter(source => 'content' in source);
+	const requiredNotes = requiredClientNotes(wording);
+	const noteTerms = requiredNotes ? contextTerms(requiredNotes) : [];
+	const isRequiredNote = (label: string) => noteTerms.every(term => contextTerms(label).includes(term));
+	const approvedNotes = requiredNotes ? sources.filter(source => source.approved && isRequiredNote(source.label)) : [];
+	const missingNotes = approvedNotes.filter(source => 'unavailable' in source).map(source => source.label).sort();
+	const blocked = requiredNotes && (missingNotes.length || !approvedNotes.some(source => 'content' in source))
+		? `Required source unavailable: ${missingNotes.join(', ') || requiredNotes}. Restore it or select an approved replacement, then attach approved sources again.`
+		: undefined;
 	function group(field: string) {
 		const key = field.toLowerCase();
 		const existing = fields.get(key);
@@ -120,13 +148,21 @@ export function resolveAttachedContext(wording: string, sources: readonly Contex
 		for (const line of content.split(/\r?\n/u)) {
 			const match = /^\s*(?:[-*]\s+)?([\p{L}][\p{L}\p{N} _/-]{1,79}):[ \t]+(\S.*?)\s*$/u.exec(line);
 			if (!match) continue;
-			const field = group(match[1].trim()), value = match[2];
+			const name = match[1].trim(), value = match[2];
+			const closing = name.toLowerCase() === clientNextAction.toLowerCase();
+			if (closing && (!doc || !approvedNotes.includes(doc))) continue;
+			const field = group(closing ? clientNextAction : name);
 			if (/^(?:TBD|unspecified|undecided|unknown|\?)[.]?$/iu.test(value)) {
 				if (doc && !field.open) field.open = {label:doc.label, excerpt:line.trim()};
 			} else recordValue(field, value, doc && {sourceId:doc.id, label:doc.label, excerpt:line});
 		}
 	}
 	for (const doc of documents) read(doc.content, doc);
+	if (requiredNotes && !blocked) {
+		const note = approvedNotes.find(source => 'content' in source);
+		if (note && 'content' in note) declare(clientNextAction, {label:note.label, excerpt:note.content.trim().slice(0, 2000)},
+			'What should the client do next?');
+	}
 	// These decisions follow from two live connections or a replayable upstream
 	// ID meeting a uniqueness constraint.
 	const fetching = /\b(?:fetch|read|retrieve|pull)\b[^.!?\n]*\bAPI\b/iu.test(wording);
@@ -173,13 +209,13 @@ export function resolveAttachedContext(wording: string, sources: readonly Contex
 			resolved.push({field, candidate:candidates[0]});
 		} else if (open || candidates.length) {
 			const reference = candidates.length > 1 && candidates.some(candidate => candidate.sources.length) ? {
-				label: open?.label ?? field,
+				label: field === clientNextAction ? 'Approved notes' : open?.label ?? field,
 				excerpt: candidates.flatMap(candidate => candidate.sources.map(source => `[${source.label}] ${source.excerpt}`)).join('\n'),
 			} : open ?? {label:field, excerpt:candidates.map(candidate => candidate.value).join('\n')};
 			gaps.push({field, prompt, choices, reference, candidates, alternatives:candidates.map(candidate => candidate.value)});
 		}
 	}
-	return {gaps, resolved};
+	return {gaps, resolved, blocked};
 }
 
 export function attachedContextGaps(wording: string, sources: readonly ContextSource[]): ContextGap[] {
