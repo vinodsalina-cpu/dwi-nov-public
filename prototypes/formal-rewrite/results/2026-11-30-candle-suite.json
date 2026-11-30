@@ -1,0 +1,487 @@
+{
+  "date": "2026-11-30",
+  "sourceCommit": "a58f38c2683aaf8d7ca3978215fa6d1f2d8448b1",
+  "environment": "Installed Linux ARM64 dwi-nov.dwi-nov 0.1.0; Candle ModernBERT v13 Q8_0; 2 vCPUs, 3 GiB container.",
+  "scope": "Production bundledFormal rewrite service through RuntimeClient, with a new source request and no conversation history per invocation. Timings exclude VS Code UI, Harper review, and downstream mapping. Both modes use the same loaded weights. Shared runs first on odd-numbered cases including first use, separate first on even cases. Each mode runs once per case.",
+  "inputs": "Only the contents of each numbered text fence were submitted. The separately timed control uses the exact earlier 10k-row, retry-once PostgreSQL prompt from this chat.",
+  "numberedCaseMetrics": {
+    "shared": {
+      "totalMs": 49932.107732000026,
+      "medianMs": 1501.9838549999986,
+      "changed": 18
+    },
+    "separate": {
+      "totalMs": 69211.91052900002,
+      "medianMs": 2002.5791470000013,
+      "changed": 18
+    }
+  },
+  "wallMs": 124133.39926600001,
+  "rows": [
+    {
+      "id": "01",
+      "title": "Release notes",
+      "input": "hey i need release notes for the customer support team, pls keep them to 5 bullets and leave out screenshots",
+      "shared": {
+        "ms": 1425.192417,
+        "status": "proposal",
+        "output": "Hey i need release notes for the customer support team, pls keep them to 5 bullets and leave out screenshots."
+      },
+      "separate": {
+        "ms": 1549.977709,
+        "status": "proposal",
+        "output": "Hey i need release notes for the customer support team, pls keep them to 5 bullets and leave out screenshots."
+      }
+    },
+    {
+      "id": "02",
+      "title": "Sign-in copy",
+      "input": "the signin page says 'pasword required', fix the spelling in the message but keep the existing sign-in flow",
+      "separate": {
+        "ms": 1193.5273340000003,
+        "status": "unchanged",
+        "output": "the signin page says 'pasword required', fix the spelling in the message but keep the existing sign-in flow"
+      },
+      "shared": {
+        "ms": 809.7782090000001,
+        "status": "unchanged",
+        "output": "the signin page says 'pasword required', fix the spelling in the message but keep the existing sign-in flow"
+      }
+    },
+    {
+      "id": "03",
+      "title": "Retention",
+      "input": "please keep app logs for at least 30 days and do not delete existing backups",
+      "shared": {
+        "ms": 686.7411249999996,
+        "status": "proposal",
+        "output": "Please keep app logs for at least 30 days and do not delete existing backups."
+      },
+      "separate": {
+        "ms": 942.6379999999999,
+        "status": "proposal",
+        "output": "Please keep app logs for at least 30 days and do not delete existing backups."
+      }
+    },
+    {
+      "id": "04",
+      "title": "Optional CSV",
+      "input": "we'd like a csv export if possible, preserve the current quoting rules and keep the current export available",
+      "separate": {
+        "ms": 1160.187417,
+        "status": "proposal",
+        "output": "We'd like a csv export if possible, preserve the current quoting rules and keep the current export available."
+      },
+      "shared": {
+        "ms": 732.8957920000012,
+        "status": "proposal",
+        "output": "We'd like a csv export if possible, preserve the current quoting rules and keep the current export available."
+      }
+    },
+    {
+      "id": "05",
+      "title": "Overlapping clauses",
+      "input": "Write an incident summary with a title and a publication date. Include the publication date. Leave customer names out of the summary.",
+      "shared": {
+        "ms": 1573.3741680000003,
+        "status": "unchanged",
+        "output": "Write an incident summary with a title and a publication date. Include the publication date. Leave customer names out of the summary."
+      },
+      "separate": {
+        "ms": 1998.2475009999998,
+        "status": "unchanged",
+        "output": "Write an incident summary with a title and a publication date. Include the publication date. Leave customer names out of the summary."
+      }
+    },
+    {
+      "id": "06",
+      "title": "Exact repeat",
+      "input": "Deploy the build to staging after approval. Deploy the build to staging after approval. Leave production untouched.",
+      "separate": {
+        "ms": 1857.1454600000015,
+        "status": "proposal",
+        "output": "Deploy the build to staging after approval. Leave production untouched."
+      },
+      "shared": {
+        "ms": 1457.9422090000007,
+        "status": "proposal",
+        "output": "Deploy the build to staging after approval. Leave production untouched."
+      }
+    },
+    {
+      "id": "07",
+      "title": "Conflicting retries",
+      "input": "Retry once if the connection fails. Retry twice if the connection fails.",
+      "shared": {
+        "ms": 1102.0752919999995,
+        "status": "unchanged",
+        "output": "Retry once if the connection fails. Retry twice if the connection fails."
+      },
+      "separate": {
+        "ms": 1308.3165420000005,
+        "status": "unchanged",
+        "output": "Retry once if the connection fails. Retry twice if the connection fails."
+      }
+    },
+    {
+      "id": "08",
+      "title": "Conflicting row counts",
+      "input": "The objective is to process around 50k rows. The requirement is to process around 10k rows.",
+      "separate": {
+        "ms": 1464.276958999999,
+        "status": "unchanged",
+        "output": "The objective is to process around 50k rows. The requirement is to process around 10k rows."
+      },
+      "shared": {
+        "ms": 1115.3341250000012,
+        "status": "unchanged",
+        "output": "The objective is to process around 50k rows. The requirement is to process around 10k rows."
+      }
+    },
+    {
+      "id": "09",
+      "title": "Path and flag",
+      "input": "hey, please change the example in `docs/setup.md` to show `pnpm --version` and keep the other examples as-is",
+      "shared": {
+        "ms": 977.520999999997,
+        "status": "unchanged",
+        "output": "hey, please change the example in `docs/setup.md` to show `pnpm --version` and keep the other examples as-is"
+      },
+      "separate": {
+        "ms": 1411.3895429999975,
+        "status": "unchanged",
+        "output": "hey, please change the example in `docs/setup.md` to show `pnpm --version` and keep the other examples as-is"
+      }
+    },
+    {
+      "id": "10",
+      "title": "Line breaks and identifier",
+      "input": "Update the `report_id` field only after a successful save.\n\nKeep the existing error text.\nShow `Pending` while the save is in progress.",
+      "separate": {
+        "ms": 2274.088209999998,
+        "status": "unchanged",
+        "output": "Update the `report_id` field only after a successful save.\n\nKeep the existing error text.\nShow `Pending` while the save is in progress."
+      },
+      "shared": {
+        "ms": 1750.7330419999998,
+        "status": "unchanged",
+        "output": "Update the `report_id` field only after a successful save.\n\nKeep the existing error text.\nShow `Pending` while the save is in progress."
+      }
+    },
+    {
+      "id": "11",
+      "title": "Deployment approval",
+      "input": "i need a read only report of the deploy checks, do not deploy unless i give explicit approval",
+      "shared": {
+        "ms": 760.5661669999972,
+        "status": "proposal",
+        "output": "I need a read only report of the deploy checks, do not deploy unless i give explicit approval."
+      },
+      "separate": {
+        "ms": 1041.1236669999998,
+        "status": "proposal",
+        "output": "I need a read only report of the deploy checks, do not deploy unless i give explicit approval."
+      }
+    },
+    {
+      "id": "12",
+      "title": "Action order",
+      "input": "first take a snapshot then run the import, and only send the summary after both steps finish",
+      "separate": {
+        "ms": 1090.8125,
+        "status": "proposal",
+        "output": "First take a snapshot then run the import, and only send the summary after both steps finish."
+      },
+      "shared": {
+        "ms": 770.6845009999997,
+        "status": "proposal",
+        "output": "First take a snapshot then run the import, and only send the summary after both steps finish."
+      }
+    },
+    {
+      "id": "13",
+      "title": "First-person role",
+      "input": "I will approve the final copy. Please draft the announcement and send it to me for review.",
+      "shared": {
+        "ms": 1175.642751000003,
+        "status": "unchanged",
+        "output": "I will approve the final copy. Please draft the announcement and send it to me for review."
+      },
+      "separate": {
+        "ms": 1415.465709,
+        "status": "unchanged",
+        "output": "I will approve the final copy. Please draft the announcement and send it to me for review."
+      }
+    },
+    {
+      "id": "14",
+      "title": "Already formal",
+      "input": "Update the installation instructions for the current release. Preserve the existing troubleshooting section.",
+      "separate": {
+        "ms": 1446.0458760000038,
+        "status": "unchanged",
+        "output": "Update the installation instructions for the current release. Preserve the existing troubleshooting section."
+      },
+      "shared": {
+        "ms": 1099.2991670000047,
+        "status": "unchanged",
+        "output": "Update the installation instructions for the current release. Preserve the existing troubleshooting section."
+      }
+    },
+    {
+      "id": "15",
+      "title": "Long mixed request",
+      "input": "hi i need a migration checklist for the billing export before the next release, put the rollback steps at the end and keep the csv file names unchanged.\nIf we can, add an optional smoke test for the new export, but do not run that test against production.\nPlease include a rollback section at the end of the checklist.\nDocument how to verify the old export still works and submit the checklist for review before deploying.",
+      "shared": {
+        "ms": 4415.652751000001,
+        "status": "proposal",
+        "output": "Hi i need a migration checklist for the billing export before the next release, put the rollback steps at the end and keep the csv file names unchanged.\nIf we can, add an optional smoke test for the new export, but do not run that test against production.\nPlease include a rollback section at the end of the checklist.\nDocument how to verify the old export still works and submit the checklist for review before deploying."
+      },
+      "separate": {
+        "ms": 7369.578586999996,
+        "status": "proposal",
+        "output": "Hi i need a migration checklist for the billing export before the next release, put the rollback steps at the end and keep the csv file names unchanged.\nIf we can, add an optional smoke test for the new export, but do not run that test against production.\nPlease include a rollback section at the end of the checklist.\nDocument how to verify the old export still works and submit the checklist for review before deploying."
+      }
+    },
+    {
+      "id": "16",
+      "title": "Localized copy",
+      "input": "hey the banner still shows «Su sesión ha caducádo» and the button reads ‘Volver a entrar’, flag the spelling issue in the banner only and don't touch the button",
+      "separate": {
+        "ms": 2917.6665009999997,
+        "status": "unchanged",
+        "output": "hey the banner still shows «Su sesión ha caducádo» and the button reads ‘Volver a entrar’, flag the spelling issue in the banner only and don't touch the button"
+      },
+      "shared": {
+        "ms": 1962.9417929999981,
+        "status": "unchanged",
+        "output": "hey the banner still shows «Su sesión ha caducádo» and the button reads ‘Volver a entrar’, flag the spelling issue in the banner only and don't touch the button"
+      }
+    },
+    {
+      "id": "17",
+      "title": "Nested attribution",
+      "input": "i need the interview summary to retain “The sign read ‘No access’.” verbatim, and keep the speaker anonymous",
+      "shared": {
+        "ms": 1432.2968760000003,
+        "status": "unchanged",
+        "output": "i need the interview summary to retain “The sign read ‘No access’.” verbatim, and keep the speaker anonymous"
+      },
+      "separate": {
+        "ms": 2044.5169170000008,
+        "status": "unchanged",
+        "output": "i need the interview summary to retain “The sign read ‘No access’.” verbatim, and keep the speaker anonymous"
+      }
+    },
+    {
+      "id": "18",
+      "title": "Markdown handoff",
+      "input": "## Handoff\n- hey, link [the runbook](docs/runbook.md) for support\n- keep **Read only** at the top\n- take out the old screenshot",
+      "separate": {
+        "ms": 4614.845502000004,
+        "status": "unchanged",
+        "output": "## Handoff\n- hey, link [the runbook](docs/runbook.md) for support\n- keep **Read only** at the top\n- take out the old screenshot"
+      },
+      "shared": {
+        "ms": 3487.71746,
+        "status": "unchanged",
+        "output": "## Handoff\n- hey, link [the runbook](docs/runbook.md) for support\n- keep **Read only** at the top\n- take out the old screenshot"
+      }
+    },
+    {
+      "id": "19",
+      "title": "Structured template",
+      "input": "pls fix the heading above this example, the example itself needs to stay exactly like this:\n```json\n{\"title\": \"{{name}}\", \"status\": \"pending\"}\n```",
+      "shared": {
+        "ms": 3250.3652099999963,
+        "status": "proposal",
+        "output": "Pls fix the heading above this example, the example itself needs to stay exactly like this:\n```json\n{\"title\": \"{{name}}\", \"status\": \"pending\"}\n```"
+      },
+      "separate": {
+        "ms": 4552.594167999996,
+        "status": "proposal",
+        "output": "Pls fix the heading above this example, the example itself needs to stay exactly like this:\n```json\n{\"title\": \"{{name}}\", \"status\": \"pending\"}\n```"
+      }
+    },
+    {
+      "id": "20",
+      "title": "Conditional alternatives",
+      "input": "if the partner sends a signed form by noon use their new address, otherwise keep the existing one and email a reminder only if the form is still missing at 5 pm",
+      "separate": {
+        "ms": 2636.956708999991,
+        "status": "proposal",
+        "output": "If the partner sends a signed form by noon use their new address, otherwise keep the existing one and email a reminder only if the form is still missing at 5 pm."
+      },
+      "shared": {
+        "ms": 1798.2917929999967,
+        "status": "proposal",
+        "output": "If the partner sends a signed form by noon use their new address, otherwise keep the existing one and email a reminder only if the form is still missing at 5 pm."
+      }
+    },
+    {
+      "id": "21",
+      "title": "Exclusive exception",
+      "input": "don't publish any draft charts except the approved accessibility chart, and even that one has to stay internal until friday",
+      "shared": {
+        "ms": 1448.8218760000018,
+        "status": "proposal",
+        "output": "Do not publish any draft charts except the approved accessibility chart, and even that one has to stay internal until friday."
+      },
+      "separate": {
+        "ms": 2043.7518340000097,
+        "status": "proposal",
+        "output": "Do not publish any draft charts except the approved accessibility chart, and even that one has to stay internal until friday."
+      }
+    },
+    {
+      "id": "22",
+      "title": "Decimals and bounds",
+      "input": "set the alert to kick in only when latency is above 1.5 s for at least 3 min, and send at most 2 notifications per hour",
+      "separate": {
+        "ms": 2360.164709000004,
+        "status": "proposal",
+        "output": "Set the alert to kick in only when latency is above 1.5 s for at least 3 min, and send at most 2 notifications per hour."
+      },
+      "shared": {
+        "ms": 1656.3128760000109,
+        "status": "proposal",
+        "output": "Set the alert to kick in only when latency is above 1.5 s for at least 3 min, and send at most 2 notifications per hour."
+      }
+    },
+    {
+      "id": "23",
+      "title": "Date, time, and time zone",
+      "input": "hey, move the rehearsal to 09:30 IST on 7 December 2026, leave the public demo at 4 p.m. UTC, and don't send a new invite for the demo",
+      "shared": {
+        "ms": 2577.4081670000014,
+        "status": "proposal",
+        "output": "Hey, move the rehearsal to 09:30 IST on 7 December 2026, leave the public demo at 4 p.m. UTC, and do not send a new invite for the demo."
+      },
+      "separate": {
+        "ms": 3631.662584999998,
+        "status": "proposal",
+        "output": "Hey, move the rehearsal to 09:30 IST on 7 December 2026, leave the public demo at 4 p.m. UTC, and do not send a new invite for the demo."
+      }
+    },
+    {
+      "id": "24",
+      "title": "Owners and permission",
+      "input": "i can draft the announcement but only Priya can approve it, send the draft to her and copy me, and ask me before changing the release date",
+      "separate": {
+        "ms": 2474.276417999994,
+        "status": "proposal",
+        "output": "I can draft the announcement but only Priya can approve it, send the draft to her and copy me, and ask me before changing the release date."
+      },
+      "shared": {
+        "ms": 1678.309792,
+        "status": "proposal",
+        "output": "I can draft the announcement but only Priya can approve it, send the draft to her and copy me, and ask me before changing the release date."
+      }
+    },
+    {
+      "id": "25",
+      "title": "Cross-sentence reference",
+      "input": "we have two versions of the brochure, one digital and one for print. put the new contact address in the second one. leave the first one as is.",
+      "shared": {
+        "ms": 2694.3374179999955,
+        "status": "proposal",
+        "output": "We have two versions of the brochure, one digital and one for print. Put the new contact address in the second one. Leave the first one as is."
+      },
+      "separate": {
+        "ms": 3352.533335,
+        "status": "proposal",
+        "output": "We have two versions of the brochure, one digital and one for print. Put the new contact address in the second one. Leave the first one as is."
+      }
+    },
+    {
+      "id": "26",
+      "title": "Near duplicates",
+      "input": "Send the event schedule to volunteers before registration opens. Include the session start times in that schedule. The schedule should list each session's start time. Send the same schedule to speakers after registration opens.",
+      "separate": {
+        "ms": 3478.2328750000015,
+        "status": "unchanged",
+        "output": "Send the event schedule to volunteers before registration opens. Include the session start times in that schedule. The schedule should list each session's start time. Send the same schedule to speakers after registration opens."
+      },
+      "shared": {
+        "ms": 2553.9654179999925,
+        "status": "unchanged",
+        "output": "Send the event schedule to volunteers before registration opens. Include the session start times in that schedule. The schedule should list each session's start time. Send the same schedule to speakers after registration opens."
+      }
+    },
+    {
+      "id": "27",
+      "title": "Ambiguous reference",
+      "input": "compare the legacy import with the archived import and keep the old settings",
+      "shared": {
+        "ms": 666.546834000008,
+        "status": "proposal",
+        "output": "Compare the legacy import with the archived import and keep the old settings."
+      },
+      "separate": {
+        "ms": 951.8569169999973,
+        "status": "proposal",
+        "output": "Compare the legacy import with the archived import and keep the old settings."
+      }
+    },
+    {
+      "id": "28",
+      "title": "Spanish prose",
+      "input": "oye, necesito que me mandes el informe antes del martes, pero no le metas los nombres de clientes",
+      "separate": {
+        "ms": 1962.4604180000024,
+        "status": "proposal",
+        "output": "Oye,  necesito que me mandes el informe reviewantes del martes, pero no le metas los nombres de clientes."
+      },
+      "shared": {
+        "ms": 1546.0255009999964,
+        "status": "proposal",
+        "output": "Oye,  necesito que me mandes el informe reviewantes del martes, pero no le metas los nombres de clientes."
+      }
+    },
+    {
+      "id": "29",
+      "title": "Paths and case",
+      "input": "rename `src/report.ts` to `src/Report.ts`, update only the import in `src/index.ts`, and leave the `reportID` export alone",
+      "shared": {
+        "ms": 1580.293668000013,
+        "status": "proposal",
+        "output": "Update `src/report.ts` to `src/Report.ts`, update only the import in `src/index.ts`, and leave the `reportID` export alone"
+      },
+      "separate": {
+        "ms": 2006.9107930000027,
+        "status": "proposal",
+        "output": "Update `src/report.ts` to `src/Report.ts`, update only the import in `src/index.ts`, and leave the `reportID` export alone"
+      }
+    },
+    {
+      "id": "30",
+      "title": "Ordered deliverables",
+      "input": "make a short checklist for the museum opening, group it under morning and afternoon, when a step needs a volunteer say how many, and end with a one-line reminder to lock the side door. put the reminder last.",
+      "separate": {
+        "ms": 2660.6598340000055,
+        "status": "proposal",
+        "output": "Make a short checklist for the museum opening, group it under morning and afternoon, when a step needs a volunteer say how many, and end with a one-line reminder to lock the side door. Put the reminder last."
+      },
+      "shared": {
+        "ms": 1745.0403340000048,
+        "status": "proposal",
+        "output": "Make a short checklist for the museum opening, group it under morning and afternoon, when a step needs a volunteer say how many, and end with a one-line reminder to lock the side door. Put the reminder last."
+      }
+    },
+    {
+      "id": "control",
+      "title": "PostgreSQL control",
+      "input": "hey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry once. use async if possible because data is big around 10k rows, make it clean and fast, give full code dont skip anything",
+      "shared": {
+        "ms": 2130.7943349999987,
+        "status": "proposal",
+        "output": "Provide a Python script to fetch data from an API and save in a PostgreSQL database. Also handle the error if the connection fails and retry once. Use asynchronous processing if possible because data is large (around 10k rows). Make it clean and fast. Provide the full code. Do not skip anything."
+      },
+      "separate": {
+        "ms": 2853.623126000006,
+        "status": "proposal",
+        "output": "Provide a Python script to fetch data from an API and save in a PostgreSQL database. Also handle the error if the connection fails and retry once. Use asynchronous processing if possible because data is large (around 10k rows). Make it clean and fast. Provide the full code. Do not skip anything."
+      }
+    }
+  ]
+}
