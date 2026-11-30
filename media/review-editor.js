@@ -557,13 +557,13 @@
 		const readyCopy = $('copy-ready-prompt'), copyStatus = $('copy-ready-status');
 		if (readyCopyVersion !== snapshot.version) readyCopyVersion = undefined;
 		readyCopy.hidden = !readyToCopy();
-		readyCopy.disabled = !!pending || reviewTree.editing() || readyCopyVersion !== undefined;
-		copyStatus.hidden = readyCopy.hidden || readyCopyResult?.version !== snapshot.version;
+		readyCopy.disabled = !snapshot.readyPreview?.text || !!pending || reviewTree.editing() || readyCopyVersion !== undefined;
+		copyStatus.hidden = readyCopy.hidden || (!snapshot.readyPreview?.message && readyCopyResult?.version !== snapshot.version);
 		if (!copyStatus.hidden) {
-			const {ok, saved, saveFailed, stale} = readyCopyResult;
-			copyStatus.textContent = ok ? (saved ? 'Saved and copied.' : 'Copied.')
+			const {ok, saved, saveFailed, stale} = readyCopyResult ?? {};
+			copyStatus.textContent = snapshot.readyPreview?.message ?? (ok ? (saved ? 'Saved and copied.' : 'Copied.')
 				: saved ? 'Saved. Clipboard copy failed.' : saveFailed ? 'Could not save the prompt.'
-					: stale ? 'The prompt changed. Review it before copying again.' : 'Could not copy the prompt.';
+					: stale ? 'The prompt changed. Review it before copying again.' : 'Could not copy the prompt.');
 		}
 		if (rewrite) {
 			const local = currentWording();

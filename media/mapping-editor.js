@@ -12,7 +12,7 @@ function createMappingEditor(api) {
 		currentQuestion = preview?.questions.find(q => q.id === editingQuestion) ?? preview?.pending;
 		const q = currentQuestion;
 		$('clarify').hidden = !q; $('final-view').hidden = !preview || !!q;
-		$('copy-prompt').hidden = !preview || !!q;
+		$('copy-prompt').hidden = preview?.text === undefined || !!q;
 		$('heading').textContent = q ? 'Clarify request' : 'Prompt preview';
 		if (q) {
 			$('question').textContent = q.question;
@@ -23,7 +23,7 @@ function createMappingEditor(api) {
 			if ($('answer').value !== value) $('answer').value = value;
 			$('answer-next').disabled = submitting || !value.trim();
 		} else if (preview) {
-			$('original').textContent = preview.text;
+			$('original').textContent = preview.message ?? preview.text ?? '';
 			const list = $('answered'); list.replaceChildren();
 			for (const item of source.mapping.answers ?? []) {
 				const question = preview.questions.find(q => q.id === item.questionId);

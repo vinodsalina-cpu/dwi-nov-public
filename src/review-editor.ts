@@ -154,8 +154,11 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			if (this.scratch && (!frame || frame.frame.id !== this.scratch.frameId || frame.editVersion !== this.scratch.editVersion)) this.scratch = undefined;
 			const preview = frame && promptPreview(frame, state.rewrite?.checkedWording ?? '');
 			const stepThreeMapping = state.clarification?.mapping;
+			const readyPreview = state.clarification?.status === 'ready' && stepThreeMapping
+				? withReviewedMapping(stepThreeMapping.wording, stepThreeMapping.frame, stepThreeMapping.parsed) : undefined;
+			if (readyPreview?.text !== undefined) readyPreview.text = includeContextSources(readyPreview.text, workflow.contextSources);
 			if (preview?.text !== undefined) preview.text = includeContextSources(preview.text, workflow.contextSources);
-			return {...state, preview, clarificationSections: stepThreeMapping &&
+			return {...state, preview, readyPreview, clarificationSections: stepThreeMapping &&
 				mappingSections(stepThreeMapping.frame, stepThreeMapping.parsed, stepThreeMapping.wording),
 				tasks:taskLabels, modes:modalities, scratch:this.scratch?.value, sections: mapping && 'frame' in mapping
 				? reviewedSections(mapping, state.rewrite?.checkedWording ?? '') : undefined};
@@ -286,7 +289,7 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 				if (state.version === message.version && state.rewrite?.id === message.proposalId) {
 					const mapping = state.clarification?.mapping;
 					if (ready && state.clarification?.status === 'ready' && mapping && mapping.frame.id === message.frameId && mapping.editVersion === message.editVersion) {
-						text = includeContextSources(withReviewedMapping(mapping.wording, mapping.frame, mapping.parsed), workflow.contextSources);
+						text = state.readyPreview?.text;
 					} else if (!ready && state.mappingId === message.mappingId) text = state.preview?.text;
 				}
 				if (!text?.trim()) { post({...result, ok: false, stale: true}); return; }

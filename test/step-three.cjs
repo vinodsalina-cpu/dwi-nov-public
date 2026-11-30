@@ -264,6 +264,29 @@ test('editing Unresolved creates a question and an answer reassesses it', async 
 	assert.deepEqual(s.state().mapping.frame.reviewFields.unresolved, []);
 });
 
+test('Step 4 uses the last Step 3 requirement edit when revisiting the same prose', async t => {
+	const {promptPreview} = require('../out/core/clarification');
+	const wording = 'Update the client. Retry failed connections 3 times.';
+	const old = 'Retry failed connections 3 times.';
+	const s = harness(t, async (wording, _, id) => {
+		const frame = parsed(wording, id);
+		return {...frame, constraints: [old]};
+	}, undefined, wording);
+	await until(() => s.state()?.status === 'ready', 'ready for mapping');
+	const proposalId = s.flow.snapshot.rewrite.id;
+	s.accept('check-mapping', {proposalId, wording});
+	for (const times of ['once', 'twice']) {
+		const {frame, editVersion} = s.state().mapping;
+		const replacement = 'Retry failed connections ' + times + '.';
+		s.accept('save-step-three-mapping', {frameId: frame.id, editVersion, fields: {requirements: [replacement]}});
+		await until(() => s.state()?.status === 'ready', 'reviewed edit');
+		s.accept('check-mapping', {proposalId, wording});
+		const result = s.flow.snapshot.mapping;
+		assert.equal(result.frame.id, s.state().mapping.frame.id);
+		assert.equal(promptPreview(result, wording).text, wording.replace(old, replacement));
+	}
+});
+
 test('recovery keeps questions editable and revised wording can leave a blocked state', async t => {
 	const s = harness(t, async (wording, _, id) => parsed(wording, id, [], wording.includes('formatter')));
 	await until(() => s.state()?.status === 'questions', 'recovery question');

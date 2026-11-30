@@ -1094,6 +1094,7 @@ export class ReviewWorkflow {
 				}
 				for (const item of later) this.pickedFiles.delete(this.questionKey(item.question.id));
 				this.clearMapping();
+				if (stage.phase === 'proposal') this.sessionMappings.delete(stage.rewrite.result);
 				return this.assessClarification(clarification);
 			}
 			case 'save-step-three-mapping': {
@@ -1102,6 +1103,8 @@ export class ReviewWorkflow {
 					mapping.frame.id !== message.frameId || mapping.editVersion !== message.editVersion) return blocked;
 				try {
 					clarification.mapping = saveStepThreeMapping(mapping, message.fields);
+					this.clearMapping();
+					if (stage.phase === 'proposal') this.sessionMappings.delete(stage.rewrite.result);
 					clarification.history.mappingEdits = {wording: mapping.wording, fields: clarification.mapping.frame.reviewFields!};
 					return this.assessClarification(clarification, clarification.status !== 'ready');
 				} catch (error) { return {status: 'invalid', notice: error instanceof Error ? error.message : 'Invalid mapping.'}; }
@@ -1145,13 +1148,22 @@ export class ReviewWorkflow {
 				if (stage.phase !== 'proposal' || stage.rewrite.id !== message.proposalId ||
 					stage.rewrite.review.status === 'checking' || this.mapping?.result.status === 'checking') return blocked;
 				this.clearMapping();
-				const proposal = { ...stage.rewrite, checkedWording: message.wording };
+				const reviewed = clarification?.status === 'ready' && clarification.history.wording === message.wording
+					? clarification.mapping : undefined;
+				const wording = reviewed?.wording ?? message.wording;
+				const proposal = { ...stage.rewrite, checkedWording: wording };
 				this.stage = { ...stage, rewrite: proposal };
 				const check: MappingCheck = {id: stepId(), proposal, controller: new AbortController(), result: {status: 'checking'}};
 				const saved = this.sessionMappings.get(proposal.result);
-				if (saved?.wording === message.wording) {
+				if (saved?.wording === wording) {
 					check.id = saved.result.frame.id;
 					check.result = saved.result;
+				} else if (reviewed) {
+					check.id = reviewed.frame.id;
+					// Step 3 already incorporated its answers into the reviewed wording.
+					const frame = {...reviewed.frame, reviewFields: {...reviewed.frame.reviewFields, unresolved: []}};
+					check.result = {status: 'mapped', frame, parsed: reviewed.parsed, editVersion: reviewed.editVersion};
+					this.sessionMappings.set(proposal.result, {wording, result: check.result});
 				} else this.sessionMappings.delete(proposal.result);
 				this.mapping = check;
 				this.commit();

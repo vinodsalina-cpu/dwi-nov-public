@@ -1,4 +1,5 @@
-import type { PromptMapping } from './prompt-mapping';
+import {render} from './final-prompt';
+import type { PromptMapping, ReviewFields } from './prompt-mapping';
 import { mappingSections } from './mapping-summary';
 
 export type Clarification = {id: string; question: string; quotes: string[]; range?: {start: number; end: number}};
@@ -56,18 +57,31 @@ export function promptPreview(mapping: ClarifiedMapping, wording: string) {
 	let text = wording;
 	for (const edit of edits.sort((a, b) => b.start - a.start))
 		text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
-	return {questions, pending: undefined, text: withReviewedMapping(text, mapping.frame, mapping.parsed, wording, notes)};
+	return {questions, pending: undefined, ...withReviewedMapping(text, mapping.frame, mapping.parsed, wording, notes)};
 }
 
 export function withReviewedMapping(text: string, frame: PromptMapping, parsed: PromptMapping, wording = text, notes: string[] = []) {
-	if (frame !== parsed) {
-		const current = mappingSections(frame, parsed, wording);
-		const original = mappingSections(parsed, parsed, wording);
-		for (const key of Object.keys(current) as (keyof typeof current)[]) {
-			if (key === 'unresolved' || !current[key]?.length || JSON.stringify(current[key]) === JSON.stringify(original[key])) continue;
-			const title = key.replace(/([A-Z])/g, ' $1').toLowerCase();
-			notes.push(title[0].toUpperCase() + title.slice(1) + ': ' + current[key]!.join('\n'));
-		}
-	}
-	return notes.length ? text + '\n\n' + notes.join('\n\n') : text;
+  const original: ReviewFields = frame === parsed ? {} : mappingSections(parsed, parsed, wording);
+  const changes: ReviewFields = {};
+  const current = frame === parsed ? original : mappingSections(frame, parsed, wording);
+  for (const field of Object.keys(current) as (keyof ReviewFields)[]) {
+    const values = current[field] ?? [];
+    const previous = original[field] ?? [];
+    if (field === 'unresolved' || JSON.stringify(values) === JSON.stringify(previous)) continue;
+    if ((field === 'requirements' || field === 'objective') && frame.reviewFields?.[field] &&
+        previous.some(line => !values.includes(line))) {
+      changes[field] = values;
+      continue;
+    }
+    // Supplemental fields and explicitly added rows stay alongside their source.
+    const additions = previous.every(line => values.includes(line)) ? values.filter(line => !previous.includes(line)) : values;
+    if (additions.length) {
+      const title = field.replace(/([A-Z])/g, ' $1').toLowerCase();
+      notes.push(title[0].toUpperCase() + title.slice(1) + ': ' + additions.join('\n'));
+    }
+  }
+  const result = render({wording: text, originalSections: original, userEdits: changes});
+  if (result.status === 'review') return {text: undefined,
+    message: `The edited ${result.field} could not be matched to the prompt. Use Back to revise and edit the wording directly.`};
+  return {text: notes.length ? [result.prompt, ...notes].join('\n\n') : result.prompt};
 }
