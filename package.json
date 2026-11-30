@@ -191,10 +191,10 @@
       "properties": {
         "dwiNov.formalRewrite": {
           "type": "string",
-          "enum": ["bundled-shared", "bundled-separate", "ollama"],
+          "enum": ["bundled-shared", "bundled-separate", "candle-qwen"],
           "default": "bundled-shared",
           "scope": "application",
-          "description": "Select the formal rewrite engine. Bundled modes analyze register, structure and repetition locally in one pass or in separate passes. The Ollama option uses the existing local Qwen engine."
+          "description": "Select the formal rewrite engine. Bundled modes use local ModernBERT. Candle Qwen uses the packaged Qwen 3.5 0.8B model with separate sentence-edit passes."
         },
         "dwiNov.logging.enabled": {
           "type": "boolean",

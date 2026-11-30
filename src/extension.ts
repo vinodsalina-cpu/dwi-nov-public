@@ -31,7 +31,7 @@ export function activate(context: vscode.ExtensionContext) {
 	return activateReview(context, {...localServices, harper: worker.harper,
 		rewrite(request, signal) {
 			const mode = vscode.workspace.getConfiguration('dwiNov').get<string>('formalRewrite');
-			if (mode === 'ollama') return localServices.rewrite(request, signal);
+			if (mode === 'candle-qwen' || mode === 'ollama') return worker.qwenRewrite(request, signal);
 			return bundledFormal(worker, request, signal,
 				mode === 'bundled-separate' ? 'separate' : 'shared').then(({result}) => result);
 		},
