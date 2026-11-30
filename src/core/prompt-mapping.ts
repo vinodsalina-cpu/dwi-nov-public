@@ -109,7 +109,7 @@ const verbs: Partial<Record<TaskLabel, RegExp>> = {
 	MIGRATE: /^migrate\b/i, ARCHITECTURE: /^(design|plan)\b/i, REVIEW_SECURITY: /^audit\b/i,
 	DELIVER: /^(update|add|create|build|run|implement|remove|install|replace|change)\b/i,
 };
-export async function mapWithModernBert(worker: ModernBertWorker, wording: string, signal: AbortSignal, id: string) {
+export async function mapWithModernBert(worker: Pick<ModernBertWorker, "parse">, wording: string, signal: AbortSignal, id: string) {
 	const request = createRewriteRequest({text: wording, revision: 0}, id, id);
 	const applied = applyEditResult(request, await worker.parse(request, signal));
 	signal.throwIfAborted();

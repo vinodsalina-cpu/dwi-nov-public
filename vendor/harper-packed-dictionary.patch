@@ -1,0 +1,220 @@
+diff --git a/harper-core/Cargo.toml b/harper-core/Cargo.toml
+index e6ac468..b4d05e0 100644
+--- a/harper-core/Cargo.toml
++++ b/harper-core/Cargo.toml
+@@ -55,6 +55,8 @@ name = "spellcheck"
+ harness = false
+
+ [features]
++export-curated = []
++packed-curated = []
+ default = ["thesaurus", "concurrent", "context-ranking"]
+ concurrent = ["dep:boxcar"]
+ thesaurus = ["dep:harper-thesaurus"]
+diff --git a/harper-core/src/linting/split_words.rs b/harper-core/src/linting/split_words.rs
+index bc8c834..d7c5870 100644
+--- a/harper-core/src/linting/split_words.rs
++++ b/harper-core/src/linting/split_words.rs
+@@ -10,18 +10,18 @@ use crate::{
+         expr_linter::{Chunk, at_start_of_sentence, preceded_by_word},
+         informal_laughter::is_informal_laughter,
+     },
+-    spell::{Dictionary, FstDictionary, TrieDictionary},
++    spell::{Dictionary, FstDictionary},
+ };
+
+ pub struct SplitWords {
+-    dict: Arc<TrieDictionary<Arc<FstDictionary>>>,
++    dict: Arc<FstDictionary>,
+     expr: Box<dyn Expr>,
+ }
+
+ impl SplitWords {
+     pub fn new() -> Self {
+         Self {
+-            dict: TrieDictionary::curated(),
++            dict: FstDictionary::curated(),
+             expr: Box::new(|tok: &Token, _: &[char]| tok.kind.is_word()),
+         }
+     }
+@@ -62,17 +62,8 @@ impl ExprLinter for SplitWords {
+             return None;
+         }
+
+-        // Get all possible prefix candidates from trie and extract valid split positions
+-        let candidates = self.dict.find_words_with_common_prefix(chars);
+         let len = chars.len();
+-        let mut valid_positions: HashSet<usize> = HashSet::new();
+-
+-        for candidate in candidates {
+-            if candidate.len() >= len {
+-                continue;
+-            }
+-            valid_positions.insert(candidate.len());
+-        }
++        let valid_positions: HashSet<usize> = self.dict.prefix_lengths(chars).filter(|n| *n < len).collect();
+
+         // Generate middle-outward position order based on heuristic from PR #885:
+         // Missing spaces are more likely near the middle of a word
+@@ -180,7 +171,7 @@ fn is_anchor_split(meta: &crate::DictWordMetadata) -> bool {
+ }
+
+ fn should_defer_to_spellcheck(
+-    dict: &TrieDictionary<Arc<FstDictionary>>,
++    dict: &FstDictionary,
+     chars: &[char],
+     has_anchor_split: bool,
+     context: Option<(&[Token], &[Token])>,
+diff --git a/harper-core/src/spell/fst_dictionary.rs b/harper-core/src/spell/fst_dictionary.rs
+index f28df67..8cfaa65 100644
+--- a/harper-core/src/spell/fst_dictionary.rs
++++ b/harper-core/src/spell/fst_dictionary.rs
+@@ -25,6 +25,15 @@ pub struct FstDictionary {
+ const EXPECTED_DISTANCE: u8 = 3;
+ const TRANSPOSITION_COST_ONE: bool = true;
+
++#[cfg(any(feature = "export-curated", feature = "packed-curated"))]
++mod packed;
++
++#[cfg(feature = "packed-curated")]
++static DICT: LazyLock<Arc<FstDictionary>> = LazyLock::new(|| {
++    Arc::new(FstDictionary::from_packed(include_bytes!(env!("HARPER_CURATED_PACK"))))
++});
++
++#[cfg(not(feature = "packed-curated"))]
+ static DICT: LazyLock<Arc<FstDictionary>> =
+     LazyLock::new(|| Arc::new((*MutableDictionary::curated()).clone().into()));
+
+@@ -52,6 +61,20 @@ impl FstDictionary {
+         (*DICT).clone()
+     }
+
++    /// Exact dictionary prefixes, measured in Unicode scalars. Stop at the
++    /// first missing UTF-8 edge in the same FST used for spelling.
++    pub(crate) fn prefix_lengths<'a>(&'a self, word: &'a [char]) -> impl Iterator<Item = usize> + 'a {
++        let fst = self.word_map.as_fst();
++        let mut node = fst.root();
++        word.iter().enumerate().map_while(move |(index, ch)| {
++            let mut buffer = [0; 4];
++            for byte in ch.encode_utf8(&mut buffer).bytes() {
++                node = fst.node(node.transition_addr(node.find_input(byte)?));
++            }
++            Some(node.is_final().then_some(index + 1))
++        }).flatten()
++    }
++
+     /// Construct a new [`FstDictionary`] using a wordlist as a source.
+     /// This can be expensive, so only use this if fast fuzzy searches are worth it.
+     pub fn new(mut words: Vec<(CharString, DictWordMetadata)>) -> Self {
+diff --git a/harper-core/src/spell/fst_dictionary/packed.rs b/harper-core/src/spell/fst_dictionary/packed.rs
+new file mode 100644
+index 0000000..f923ca2
+--- /dev/null
++++ b/harper-core/src/spell/fst_dictionary/packed.rs
+@@ -0,0 +1,78 @@
++// The pack is generated on wasm32 from this exact Harper revision. Word IDs
++// can depend on the target, so a native dictionary dump is not interchangeable.
++use super::*;
++
++impl FstDictionary {
++    pub(super) fn from_packed(mut input: &[u8]) -> Self {
++        fn number(input: &mut &[u8]) -> usize {
++            u32::from_le_bytes(input.split_off(..4).unwrap().try_into().unwrap()) as usize
++        }
++        fn block<'a>(input: &mut &'a [u8]) -> &'a [u8] {
++            let len = number(input);
++            input.split_off(..len).unwrap()
++        }
++
++        assert_eq!(input.split_off(..4).unwrap(), b"DWC1");
++        let templates: Vec<DictWordMetadata> = serde_json::from_slice(block(&mut input)).unwrap();
++        let word_map = FstMap::new(block(&mut input).to_vec()).unwrap();
++        let mut mutable_dict = MutableDictionary::new();
++        let entries = number(&mut input);
++        mutable_dict.extend_words((0..entries).map(|_| {
++            let word: CharString = std::str::from_utf8(block(&mut input)).unwrap().chars().collect();
++            let mut metadata = templates[number(&mut input)].clone();
++            let count = number(&mut input);
++            for _ in 0..count {
++                let id = u64::from_le_bytes(input.split_off(..8).unwrap().try_into().unwrap());
++                metadata.derived_from.insert(id.into());
++            }
++            (word, metadata)
++        }));
++        assert!(input.is_empty());
++        Self { mutable_dict: Arc::new(mutable_dict), word_map }
++    }
++
++    #[cfg(feature = "export-curated")]
++    pub fn pack_and_verify(&self) -> Vec<u8> {
++        use std::collections::HashMap;
++        fn number(out: &mut Vec<u8>, value: usize) {
++            out.extend_from_slice(&u32::try_from(value).unwrap().to_le_bytes());
++        }
++        fn block(out: &mut Vec<u8>, value: &[u8]) {
++            number(out, value.len());
++            out.extend_from_slice(value);
++        }
++
++        let trie = crate::spell::TrieDictionary::curated();
++        let mut rows = Vec::new();
++        number(&mut rows, self.word_count());
++        let mut ids = HashMap::new();
++        let mut templates = Vec::new();
++        for word in self.words_iter() {
++            assert!(self.prefix_lengths(word).eq(trie.find_words_with_common_prefix(word).iter().map(|w| w.len())));
++            let mut metadata = self.mutable_dict.get_word_metadata_exact(word).unwrap().clone();
++            let origins = std::mem::take(&mut metadata.derived_from);
++            let id = *ids.entry(metadata.clone()).or_insert_with(|| {
++                templates.push(metadata);
++                templates.len() - 1
++            });
++            block(&mut rows, word.iter().collect::<String>().as_bytes());
++            number(&mut rows, id);
++            number(&mut rows, origins.iter().len());
++            for origin in origins {
++                rows.extend_from_slice(&u64::from(origin).to_le_bytes());
++            }
++        }
++
++        let mut pack = b"DWC1".to_vec();
++        block(&mut pack, &serde_json::to_vec(&templates).unwrap());
++        block(&mut pack, self.word_map.as_fst().as_bytes());
++        pack.extend_from_slice(&rows);
++        // Compare every canonical entry, case-folded lookup table and metadata
++        // value, as well as iteration order and the actual spelling index bytes.
++        let recovered = Self::from_packed(&pack);
++        assert_eq!(self.mutable_dict, recovered.mutable_dict);
++        assert!(self.words_iter().eq(recovered.words_iter()));
++        assert_eq!(self.word_map.as_fst().as_bytes(), recovered.word_map.as_fst().as_bytes());
++        pack
++    }
++}
+diff --git a/harper-wasm/Cargo.toml b/harper-wasm/Cargo.toml
+index 7d9bb96..d47bc58 100644
+--- a/harper-wasm/Cargo.toml
++++ b/harper-wasm/Cargo.toml
+@@ -27,6 +27,8 @@ harper-stats = { path = "../harper-stats", version = "3.0.0", features = ["js"]
+ sysinfo = { version = "0.39.5", default-features = false, features = [ "system" ] }
+
+ [features]
++export-curated = ["harper-core/export-curated"]
++packed-curated = ["harper-core/packed-curated"]
+ default = ["typst", "thesaurus", "context-ranking"]
+ typst = ["dep:harper-typst"]
+ thesaurus = ["harper-core/thesaurus"]
+diff --git a/harper-wasm/src/lib.rs b/harper-wasm/src/lib.rs
+index cae655c..20fdaf3 100644
+--- a/harper-wasm/src/lib.rs
++++ b/harper-wasm/src/lib.rs
+@@ -890,3 +890,10 @@ mod tests {
+         }
+     }
+ }
++
++/// Build-time only. Export after expanding the dictionary on the production WASM target.
++#[cfg(feature = "export-curated")]
++#[wasm_bindgen]
++pub fn export_curated_dictionary() -> Vec<u8> {
++    FstDictionary::curated().pack_and_verify()
++}

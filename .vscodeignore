@@ -17,7 +17,9 @@ tsconfig.json
 pnpm-lock.yaml
 pnpm-workspace.yaml
 *.vsix
-vendor/harper.js-3.3.0.tgz
+vendor/**
+native/**
+scripts/bundle-candle.cjs
 prototypes/**
 project-context/**
 scripts/bundle-project-context.cjs

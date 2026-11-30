@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { join } from 'node:path';
 import { bundledFormal } from './core/bundled-formal';
-import { ModernBertWorker } from './core/modernbert-rewrite';
+import { RuntimeClient } from './core/runtime/client';
 import { mapWithModernBert } from './core/prompt-mapping';
 import { ReviewWorkflow, localServices, type ReviewServices, type ReviewCommand } from './core/review-workflow';
 import { ReviewLogs } from './core/review-logs';
@@ -16,37 +16,30 @@ import { summarisePrompt, type PromptRef } from './project-context/prompt-recent
 type PromptBinding = { projectId: string; promptId: string; revision: number };
 type PersistedBinding = { projectId: string; promptId: string };
 const BINDING_KEY = 'dwi.projectContext.activePrompt';
-let model: ModernBertWorker | undefined;
+let model: RuntimeClient | undefined;
 let projectContext: vscode.Disposable | undefined;
 let closeReview: (() => Promise<void>) | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
 	const bundle = join(context.extensionUri.fsPath, 'out', 'modernbert');
-	const worker = model = new ModernBertWorker({node: process.execPath, workingDirectory: bundle,
-		script: join(context.extensionUri.fsPath, 'out', 'core', 'modernbert', 'worker.js')});
-	let modelTail: Promise<void> = Promise.resolve();
-	function runModel<T>(signal: AbortSignal, run: () => Promise<T>) {
-		const operation = modelTail.then(() => {
-			signal.throwIfAborted();
-			return run();
-		});
-		modelTail = operation.then(() => {}, () => {});
-		return operation;
-	}
+	const worker = model = new RuntimeClient(bundle);
+	let viewFocused = false;
+	const focus = () => worker.setFocused(viewFocused && vscode.window.state.focused);
+	context.subscriptions.push(vscode.window.onDidChangeWindowState(focus));
 	const mapPrompt: NonNullable<ReviewServices['mapPrompt']> = (wording, signal, id) =>
-		runModel(signal, () => mapWithModernBert(worker, wording, signal, id));
-	return activateReview(context, {...localServices,
+		mapWithModernBert(worker, wording, signal, id);
+	return activateReview(context, {...localServices, harper: worker.harper,
 		rewrite(request, signal) {
 			const mode = vscode.workspace.getConfiguration('dwiNov').get<string>('formalRewrite');
 			if (mode === 'ollama') return localServices.rewrite(request, signal);
-			return runModel(signal, async () => (await bundledFormal(worker, request, signal,
-				mode === 'bundled-separate' ? 'separate' : 'shared')).result);
+			return bundledFormal(worker, request, signal,
+				mode === 'bundled-separate' ? 'separate' : 'shared').then(({result}) => result);
 		},
 		mapPrompt, stepThree: {map: mapPrompt}},
-		{headless: false, projectContext: true});
+		{headless: false, projectContext: true, viewFocus(value) { viewFocused = value; focus(); }});
 }
 
-export function activateReview(context: vscode.ExtensionContext, services: ReviewServices, options: {headless?: boolean; projectContext?: boolean} = {}) {
+export function activateReview(context: vscode.ExtensionContext, services: ReviewServices, options: {headless?: boolean; projectContext?: boolean; viewFocus?: (value: boolean) => void} = {}) {
 	const projectViews = options.projectContext ? new (require('./project-context/vscode-views') as typeof import('./project-context/vscode-views')).ProjectContextViews(context, beforeSelectProject) : undefined;
 	projectContext = projectViews;
 	const configuration = () => vscode.workspace.getConfiguration('dwiNov');
@@ -188,7 +181,7 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 		await vscode.commands.executeCommand('dwi.projectContext.focus');
 	};
 	const editor = new ReviewEditor(context.extensionUri, workflow, {
-		logs, settings: () => prefs,
+		logs, viewFocus: options.viewFocus, settings: () => prefs,
 		async update(key, value) { await configuration().update(key, value, vscode.ConfigurationTarget.Global); },
 		openSettings: async () => { await vscode.commands.executeCommand('setContext', 'dwiNov.settingsTree', true); await vscode.commands.executeCommand('dwiNov.settings.focus'); },
 		openProjectContext,

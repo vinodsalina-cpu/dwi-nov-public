@@ -97,17 +97,15 @@ try {
     }
 
     if ($env:DWI_WINDOWS_PACKAGE -eq 'true') {
-        $assetZip = Join-Path $scratch 'modernbert-v13.zip'
-        $uri = "$env:CI_API_V4_URL/projects/$env:CI_PROJECT_ID/packages/generic/dwi-modernbert/v13/modernbert-v13.zip"
-        # curl drops basic credentials on cross-host redirects to object storage.
-        & curl.exe --fail --silent --show-error --location --user "gitlab-ci-token:$env:CI_JOB_TOKEN" --output $assetZip $uri
-        if ($LASTEXITCODE -ne 0) { throw 'Could not download the private v13 model package.' }
-        if ((Get-FileHash $assetZip).Hash -ne '8788876e7dde50f4ea054f8e1a50d40da4e07fc01ee2f9348238d277f6cd0178') {
-            throw 'Unexpected ModernBERT archive digest.'
+        if (!$env:DWI_CANDLE_BUNDLE) {
+            $env:DWI_CANDLE_BUNDLE = Join-Path $scratch 'candle-v13'
+            New-Item -ItemType Directory -Path $env:DWI_CANDLE_BUNDLE | Out-Null
+            $baseUri = "$env:CI_API_V4_URL/projects/$env:CI_PROJECT_ID/packages/generic/dwi-modernbert/v13-candle"
+            foreach ($name in @('decoder.json', 'tokenizer.json', 'dwi-backbone-q8.gguf', 'heads.safetensors')) {
+                & curl.exe --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error --location --user "gitlab-ci-token:$env:CI_JOB_TOKEN" --output (Join-Path $env:DWI_CANDLE_BUNDLE $name) "$baseUri/$name"
+                if ($LASTEXITCODE -ne 0) { throw "Could not download Candle asset $name." }
+            }
         }
-        Expand-Archive -LiteralPath $assetZip -DestinationPath $scratch
-        $env:DWI_BUILD_CHECKPOINT = $scratch
-        $env:DWI_ONNX_GRAPHS = Join-Path $scratch 'graphs'
         $vsix = Join-Path $report 'dwi-nov-win32-x64.vsix'
         & pnpm.cmd exec vsce package --target win32-x64 --allow-missing-repository --no-rewrite-relative-links --out $vsix
         if ($LASTEXITCODE -ne 0) { throw 'Windows VSIX packaging failed.' }

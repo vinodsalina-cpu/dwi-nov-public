@@ -8,7 +8,7 @@ Use the pnpm version pinned in `package.json`. On Node installations with Corepa
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm run package
+DWI_CANDLE_BUNDLE=/path/to/exported-v13 pnpm run package
 code --install-extension dwi-nov.vsix
 ```
 
@@ -30,7 +30,7 @@ Run `pnpm run compile` for a one-time build, `pnpm run watch` for file watching,
 
 Use **Build → Pipelines → New pipeline** in the private GitLab project and select the ref that points to the revision under test. API-triggered pipelines also work. The Windows pilot installs checksum-pinned Node.js 22 x64 and the locked dependencies, then runs the Project Context and review suites. It records the commit, CPU model, RAM, and five-second VM resource samples under `reports/win32-x64/`. The job trace contains the test output.
 
-For a Windows VSIX build, upload `modernbert-v13.zip` to the same project's generic package registry as package `dwi-modernbert`, version `v13`, file `modernbert-v13.zip`. The expected archive SHA-256 is `8788876e7dde50f4ea054f8e1a50d40da4e07fc01ee2f9348238d277f6cd0178`. Select `DWI_WINDOWS_PACKAGE=true` when starting the pipeline. The job checks the individual model files, packages the VSIX, then unpacks it and runs a native rewrite from its contents. Download the VSIX, its checksum, cold inference timing and resource reports from the job artifacts.
+Packaging requires Cargo and the four checksum-pinned Candle v13 files. See the [Candle export and build instructions](native/candle/README.md). For Windows CI, supply an exported directory through `DWI_CANDLE_BUNDLE` or publish the four files individually under the private generic package `dwi-modernbert/v13-candle`. The Windows packaging job builds the worker for the runner, packages the VSIX and runs a native rewrite from its contents.
 
 ### Local Linux test suites
 

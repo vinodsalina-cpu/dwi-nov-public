@@ -1,5 +1,11 @@
 (() => {
 	const vscode = acquireVsCodeApi();
+	const reportFocus = () => vscode.postMessage({type: 'review-focus', focused: document.hasFocus() && !document.hidden});
+	window.addEventListener('focus', reportFocus);
+	window.addEventListener('blur', () => vscode.postMessage({type: 'review-focus', focused: false}));
+	document.addEventListener('visibilitychange', reportFocus);
+	window.addEventListener('message', event => { if (event.data?.type === 'query-focus') reportFocus(); });
+	reportFocus();
 	const $ = id => document.getElementById(id);
 	const editor = $('request');
 	const source = $('source');

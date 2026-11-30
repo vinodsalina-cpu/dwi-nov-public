@@ -1,0 +1,378 @@
+{
+  "installed": {
+    "id": "dwi-nov.dwi-nov",
+    "version": "0.1.0",
+    "sha256": "7ce3800545f2af27310402907205018d50485bff3df3b24a5610b36fd745fab3"
+  },
+  "environment": "Linux ARM64, two vCPUs, 3 GiB local container, VS Code Electron",
+  "baselineCommit": "173ad51",
+  "implementationCommit": "a77fdac",
+  "unit": "decimal MB; milliseconds",
+  "method": "Alternating fresh process pairs, warm filesystem cache. Sum of coordinator and worker PSS sampled every 5 ms and at call boundaries. Short and long runs used identical runtime assets in both configurations.",
+  "runs": {
+    "short": [
+      {
+        "build": "baseline",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 82.23, "peakBytes": 117015552, "samples": 16 },
+          "repeatLint": { "ms": 0.61, "peakBytes": 117090304, "samples": 2 },
+          "handoff": { "ms": 189.41, "peakBytes": 332370944, "samples": 37 },
+          "returnToEdit": { "ms": 1.01, "peakBytes": 332489728, "samples": 2 },
+          "repeatEdit": { "ms": 0.5, "peakBytes": 332506112, "samples": 2 },
+          "rewrite": { "ms": 69.65, "peakBytes": 333428736, "samples": 15 }
+        }
+      },
+      {
+        "build": "handoff",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 89.55, "peakBytes": 117108736, "samples": 18 },
+          "repeatLint": { "ms": 0.61, "peakBytes": 117167104, "samples": 2 },
+          "handoff": { "ms": 199.5, "peakBytes": 239185920, "samples": 38 },
+          "returnToEdit": { "ms": 65, "peakBytes": 239185920, "samples": 13 },
+          "repeatEdit": { "ms": 0.76, "peakBytes": 120508416, "samples": 2 },
+          "rewrite": { "ms": 203.62, "peakBytes": 243533824, "samples": 38 }
+        }
+      },
+      {
+        "build": "handoff",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 78.92, "peakBytes": 117283840, "samples": 16 },
+          "repeatLint": { "ms": 0.64, "peakBytes": 117383168, "samples": 2 },
+          "handoff": { "ms": 196.8, "peakBytes": 237193216, "samples": 38 },
+          "returnToEdit": { "ms": 57.93, "peakBytes": 237193216, "samples": 12 },
+          "repeatEdit": { "ms": 0.57, "peakBytes": 120371200, "samples": 2 },
+          "rewrite": { "ms": 195.74, "peakBytes": 242315264, "samples": 39 }
+        }
+      },
+      {
+        "build": "baseline",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 82.93, "peakBytes": 117431296, "samples": 16 },
+          "repeatLint": { "ms": 0.6, "peakBytes": 117465088, "samples": 2 },
+          "handoff": { "ms": 192.47, "peakBytes": 330780672, "samples": 37 },
+          "returnToEdit": { "ms": 1.24, "peakBytes": 330874880, "samples": 2 },
+          "repeatEdit": { "ms": 0.6, "peakBytes": 331286528, "samples": 2 },
+          "rewrite": { "ms": 72.1, "peakBytes": 331800576, "samples": 16 }
+        }
+      },
+      {
+        "build": "baseline",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 74.15, "peakBytes": 116936704, "samples": 15 },
+          "repeatLint": { "ms": 0.62, "peakBytes": 117003264, "samples": 2 },
+          "handoff": { "ms": 183.48, "peakBytes": 331335680, "samples": 36 },
+          "returnToEdit": { "ms": 1.04, "peakBytes": 331433984, "samples": 2 },
+          "repeatEdit": { "ms": 0.54, "peakBytes": 331450368, "samples": 2 },
+          "rewrite": { "ms": 67.95, "peakBytes": 332397568, "samples": 15 }
+        }
+      },
+      {
+        "build": "handoff",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 75.38, "peakBytes": 117008384, "samples": 16 },
+          "repeatLint": { "ms": 0.6, "peakBytes": 117090304, "samples": 2 },
+          "handoff": { "ms": 198.4, "peakBytes": 239703040, "samples": 39 },
+          "returnToEdit": { "ms": 58.93, "peakBytes": 239703040, "samples": 12 },
+          "repeatEdit": { "ms": 0.61, "peakBytes": 120461312, "samples": 2 },
+          "rewrite": { "ms": 190.48, "peakBytes": 238895104, "samples": 36 }
+        }
+      },
+      {
+        "build": "handoff",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 95.64, "peakBytes": 117080064, "samples": 20 },
+          "repeatLint": { "ms": 0.77, "peakBytes": 117156864, "samples": 2 },
+          "handoff": { "ms": 204.1, "peakBytes": 236980224, "samples": 39 },
+          "returnToEdit": { "ms": 59.51, "peakBytes": 236980224, "samples": 13 },
+          "repeatEdit": { "ms": 0.58, "peakBytes": 120177664, "samples": 2 },
+          "rewrite": { "ms": 198.18, "peakBytes": 239891456, "samples": 39 }
+        }
+      },
+      {
+        "build": "baseline",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 76.38, "peakBytes": 117037056, "samples": 16 },
+          "repeatLint": { "ms": 0.62, "peakBytes": 117116928, "samples": 2 },
+          "handoff": { "ms": 204.07, "peakBytes": 330470400, "samples": 40 },
+          "returnToEdit": { "ms": 0.98, "peakBytes": 330580992, "samples": 2 },
+          "repeatEdit": { "ms": 0.53, "peakBytes": 330601472, "samples": 2 },
+          "rewrite": { "ms": 72.04, "peakBytes": 331473920, "samples": 16 }
+        }
+      },
+      {
+        "build": "baseline",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 74.17, "peakBytes": 117013504, "samples": 15 },
+          "repeatLint": { "ms": 0.6, "peakBytes": 117101568, "samples": 2 },
+          "handoff": { "ms": 206.14, "peakBytes": 329564160, "samples": 39 },
+          "returnToEdit": { "ms": 1.1, "peakBytes": 329666560, "samples": 2 },
+          "repeatEdit": { "ms": 0.57, "peakBytes": 329682944, "samples": 2 },
+          "rewrite": { "ms": 57.02, "peakBytes": 330539008, "samples": 13 }
+        }
+      },
+      {
+        "build": "handoff",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 74.04, "peakBytes": 116909056, "samples": 15 },
+          "repeatLint": { "ms": 0.64, "peakBytes": 117008384, "samples": 2 },
+          "handoff": { "ms": 191.25, "peakBytes": 238238720, "samples": 37 },
+          "returnToEdit": { "ms": 58.78, "peakBytes": 238238720, "samples": 13 },
+          "repeatEdit": { "ms": 0.6, "peakBytes": 120053760, "samples": 2 },
+          "rewrite": { "ms": 193.58, "peakBytes": 236611584, "samples": 38 }
+        }
+      },
+      {
+        "build": "handoff",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 73.92, "peakBytes": 116930560, "samples": 15 },
+          "repeatLint": { "ms": 0.59, "peakBytes": 117006336, "samples": 2 },
+          "handoff": { "ms": 201.25, "peakBytes": 235597824, "samples": 40 },
+          "returnToEdit": { "ms": 58.49, "peakBytes": 235597824, "samples": 12 },
+          "repeatEdit": { "ms": 0.59, "peakBytes": 120466432, "samples": 2 },
+          "rewrite": { "ms": 199.17, "peakBytes": 240453632, "samples": 39 }
+        }
+      },
+      {
+        "build": "baseline",
+        "outputSHA256": "e9f3bacf9ea4dfa9ed70ac928367285d0b612df3d14de46b1ca6fa57f2e88dde",
+        "phases": {
+          "firstLint": { "ms": 74.49, "peakBytes": 117009408, "samples": 15 },
+          "repeatLint": { "ms": 0.62, "peakBytes": 117088256, "samples": 2 },
+          "handoff": { "ms": 199.44, "peakBytes": 331422720, "samples": 39 },
+          "returnToEdit": { "ms": 1.08, "peakBytes": 331492352, "samples": 2 },
+          "repeatEdit": { "ms": 0.51, "peakBytes": 331512832, "samples": 2 },
+          "rewrite": { "ms": 62.45, "peakBytes": 332418048, "samples": 14 }
+        }
+      }
+    ],
+    "long": [
+      {
+        "build": "baseline",
+        "outputSHA256": "179939d8e3fdc7484365f5f324669d93b40962d069c53805414442f802034ca2",
+        "phases": {
+          "firstLint": { "ms": 82.27, "peakBytes": 117301248, "samples": 17 },
+          "repeatLint": { "ms": 0.71, "peakBytes": 117377024, "samples": 2 },
+          "handoff": { "ms": 2623.28, "peakBytes": 382757888, "samples": 501 },
+          "returnToEdit": { "ms": 1.75, "peakBytes": 381879296, "samples": 2 },
+          "repeatEdit": { "ms": 0.59, "peakBytes": 381891584, "samples": 2 },
+          "rewrite": { "ms": 2487.97, "peakBytes": 405380096, "samples": 477 }
+        }
+      },
+      {
+        "build": "handoff",
+        "outputSHA256": "179939d8e3fdc7484365f5f324669d93b40962d069c53805414442f802034ca2",
+        "phases": {
+          "firstLint": { "ms": 75.14, "peakBytes": 117425152, "samples": 16 },
+          "repeatLint": { "ms": 0.72, "peakBytes": 117480448, "samples": 2 },
+          "handoff": { "ms": 2694.97, "peakBytes": 289611776, "samples": 520 },
+          "returnToEdit": { "ms": 69.41, "peakBytes": 289316864, "samples": 14 },
+          "repeatEdit": { "ms": 0.68, "peakBytes": 144306176, "samples": 2 },
+          "rewrite": { "ms": 2648.23, "peakBytes": 313358336, "samples": 509 }
+        }
+      }
+    ]
+  },
+  "ui": {
+    "a": {
+      "pid": 8909,
+      "coordinator": 8895,
+      "installed": "/home/coder/.dwi-test-extensions/dwi-nov.dwi-nov-0.1.0",
+      "version": "0.1.0",
+      "rss": {
+        "candle": 213229568,
+        "coordinator": 99184640
+      },
+      "host": 8338,
+      "status": "ready",
+      "hostRssBefore": 166461440,
+      "hostRssAfter": 206426112
+    },
+    "b": {
+      "pid": 9022,
+      "coordinator": 9008,
+      "installed": "/home/coder/.dwi-test-extensions/dwi-nov.dwi-nov-0.1.0",
+      "version": "0.1.0",
+      "rss": {
+        "candle": 211312640,
+        "coordinator": 99192832
+      },
+      "host": 8627,
+      "status": "ready",
+      "hostRssBefore": 166600704,
+      "hostRssAfter": 205942784
+    },
+    "restarted": {
+      "pid": 9045,
+      "coordinator": 9031,
+      "installed": "/home/coder/.dwi-test-extensions/dwi-nov.dwi-nov-0.1.0",
+      "version": "0.1.0",
+      "rss": {
+        "candle": 212914176,
+        "coordinator": 101515264
+      },
+      "host": 8627,
+      "status": "ready",
+      "hostRssBefore": 166600704,
+      "hostRssAfter": 206073856,
+      "blurStart": 1795756539102
+    },
+    "third": {
+      "pid": 9069,
+      "coordinator": 9055,
+      "installed": "/home/coder/.dwi-test-extensions/dwi-nov.dwi-nov-0.1.0",
+      "version": "0.1.0",
+      "rss": {
+        "candle": 212287488,
+        "coordinator": 99188736
+      },
+      "host": 8627,
+      "status": "ready",
+      "hostRssBefore": 166600704,
+      "hostRssAfter": 206336000
+    },
+    "windowBlurMs": 103,
+    "windowBlurRss": {
+      "coordinator": 0,
+      "candle": 233439232,
+      "host": 206725120
+    },
+    "editorBlurMs": 101,
+    "editorBlurRss": {
+      "coordinator": 0,
+      "candle": 0,
+      "host": 206430208
+    },
+    "externalBlurMs": 114,
+    "externalBlurRss": {
+      "coordinator": 0,
+      "candle": 0,
+      "host": 206614528
+    },
+    "twoWindowOverlapPss": 356856832,
+    "peerCompleted": true,
+    "peerLintSucceeded": true,
+    "idleRestart": true
+  },
+  "lifecycle": [
+    {
+      "name": "unclaimed startup",
+      "resident": 3547136,
+      "after": 0,
+      "ms": 3019
+    },
+    {
+      "name": "harper",
+      "cycle": 0,
+      "coldMs": 124,
+      "warmMs": 1,
+      "idleMs": 3007,
+      "before": {
+        "runtime": 94347264,
+        "coordinator": 94048256,
+        "client": 98627584
+      },
+      "after": {
+        "runtime": 0,
+        "coordinator": 0,
+        "client": 99663872
+      }
+    },
+    {
+      "name": "harper",
+      "cycle": 1,
+      "coldMs": 111,
+      "warmMs": 1,
+      "idleMs": 3017,
+      "before": {
+        "runtime": 94576640,
+        "coordinator": 93913088,
+        "client": 99745792
+      },
+      "after": {
+        "runtime": 0,
+        "coordinator": 0,
+        "client": 100290560
+      }
+    },
+    {
+      "name": "harper",
+      "cycle": 2,
+      "coldMs": 111,
+      "warmMs": 1,
+      "idleMs": 3007,
+      "before": {
+        "runtime": 94056448,
+        "coordinator": 93962240,
+        "client": 100474880
+      },
+      "after": {
+        "runtime": 0,
+        "coordinator": 0,
+        "client": 100499456
+      }
+    },
+    {
+      "name": "candle",
+      "cycle": 0,
+      "coldMs": 392,
+      "warmMs": 149,
+      "idleMs": 5032,
+      "before": {
+        "runtime": 211316736,
+        "coordinator": 102924288,
+        "client": 100782080
+      },
+      "after": {
+        "runtime": 0,
+        "coordinator": 0,
+        "client": 100868096
+      }
+    },
+    {
+      "name": "candle",
+      "cycle": 1,
+      "coldMs": 347,
+      "warmMs": 151,
+      "idleMs": 5021,
+      "before": {
+        "runtime": 214134784,
+        "coordinator": 103104512,
+        "client": 100868096
+      },
+      "after": {
+        "runtime": 0,
+        "coordinator": 0,
+        "client": 100868096
+      }
+    },
+    {
+      "name": "candle",
+      "cycle": 2,
+      "coldMs": 349,
+      "warmMs": 149,
+      "idleMs": 5027,
+      "before": {
+        "runtime": 211357696,
+        "coordinator": 102813696,
+        "client": 100876288
+      },
+      "after": {
+        "runtime": 0,
+        "coordinator": 0,
+        "client": 101048320
+      }
+    }
+  ],
+  "uiTestEnvironment": "Installed VSIX, two Linux virtual-display windows. Chromium used /tmp for shared memory after default-mount renderer crashes. The 3 GiB cgroup limit and sandbox remained enabled."
+}

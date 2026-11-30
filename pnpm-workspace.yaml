@@ -7,8 +7,7 @@ nodeLinker: hoisted
 allowBuilds:
   esbuild: true
   '@vscode/vsce-sign': false
-  onnxruntime-node: false
 
 # Keep the patched spelling scores while exposing the installed version to VSCE.
 overrides:
-  harper.js: file:vendor/harper.js-3.3.0.tgz
+  harper.js: file:vendor/harper.js-3.3.0-dwi-packed.tgz

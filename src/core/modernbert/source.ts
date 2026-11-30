@@ -1,6 +1,5 @@
 import type { EditRequest, SourceRange } from '../edit-contract';
 
-// The pinned native binding's published declarations contain invalid TypeScript.
 export type Tokenizer = {
 	encode(text: string, pair: null, options: { addSpecialTokens: boolean }): Promise<{
 		getIds(): number[]; getOffsets(): number[][];
@@ -46,9 +45,6 @@ function prepareUnits(request: EditRequest, encoded: Awaited<ReturnType<typeof e
 	if (!usable.length) throw new Unsupported('coverage', 'The tokenizer returned no source-aligned tokens.');
 	const pooling = new Float32Array(units.length * encoded.ids.length);
 	const coordinates = new Float32Array(units.length * 12);
-	const bytes = units.map(unit => Buffer.from(unit));
-	const byteWidth = bytes.reduce((size, unit) => Math.max(size, unit.length), 0);
-	const unitBytes = new BigInt64Array(units.length * byteWidth);
 	const isWord = units.map(unit => /[\p{L}\p{N}]/u.test(unit));
 	for (const [row, unit] of units.entries()) {
 		const { offset: a } = boundaries[row];
@@ -73,9 +69,8 @@ function prepareUnits(request: EditRequest, encoded: Awaited<ReturnType<typeof e
 			Number(isWord[row] && !isWord[row - 1]), Number(isWord[row] && !isWord[row + 1]),
 			Number(literals.some(([left, right]) => left <= a && b <= right)),
 		], row * 12);
-		for (const [i, value] of bytes[row].entries()) unitBytes[row * byteWidth + i] = BigInt(value + 1);
 	}
-	return { request, units, positions, pooling, coordinates, unitBytes, byteWidth, ids: encoded.ids };
+	return { request, units, positions, pooling, coordinates, ids: encoded.ids };
 }
 
 export async function prepareSource(request: EditRequest, tokenizer: Tokenizer, recipe: Recipe) {

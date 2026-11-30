@@ -83,6 +83,7 @@ function sidebar(provider, savedState, existing) {
 	const outgoing=[],delivered=[], webview=shell.view.webview;
 	if (!existing) provider.resolveWebviewView(shell.view);
 	const { window, document } = parseHTML(webview.html);
+	document.hasFocus = () => true;
 	const listSpace = document.getElementById('recents-list-space');
 	let recentsHeight = 268, fitRecents;
 	Object.defineProperty(listSpace, 'clientHeight', {get: () => recentsHeight});

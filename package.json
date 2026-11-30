@@ -225,7 +225,7 @@
   },
   "scripts": {
     "preinstall": "node -e \"if (!(process.env.npm_config_user_agent || '').startsWith('pnpm/')) throw new Error('Use pnpm install --frozen-lockfile')\"",
-    "vscode:prepublish": "pnpm run compile && node scripts/bundle-onnx.cjs",
+    "vscode:prepublish": "pnpm run compile && node scripts/bundle-candle.cjs",
     "compile": "tsc -p ./",
     "watch": "tsc --watch -p ./",
     "test": "pnpm run compile && vscode-test",
@@ -247,10 +247,8 @@
     "esbuild": "0.28.2",
     "linkedom": "0.18.15",
     "lucide-react": "0.468.0",
-    "onnxruntime-node": "1.24.3",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "tokenizers": "0.23.2",
     "typescript": "^5.8.3",
     "zod": "4.6.7"
   },

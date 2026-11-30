@@ -1,0 +1,40 @@
+--- a/harper-core/src/linting/lint_group/mod.rs
++++ b/harper-core/src/linting/lint_group/mod.rs
+@@ -1088,4 +1088,17 @@
+         }
+
++        // Keep the public organized result complete, including enabled rules with no hits.
++        // Each cache entry then only needs to store the rules that produced lints.
++        if document.iter_chunks().any(|chunk| chunk.span().is_some()) {
++            for key in self.chunk_expr_linters.keys().filter(|key| self.config.is_rule_enabled(key)) {
++                results.entry(key.clone()).or_default();
++            }
++        }
++        if document.iter_sentences().any(|sentence| sentence.span().is_some()) {
++            for key in self.sentence_expr_linters.keys().filter(|key| self.config.is_rule_enabled(key)) {
++                results.entry(key.clone()).or_default();
++            }
++        }
++
+         let mut insert_items_to_results =
+             |items: &BTreeMap<String, Vec<Lint>>, chunk_span: Span<char>| {
+@@ -1126,5 +1139,8 @@
+                             });
+
+-                        pattern_lints.insert(key.clone(), lints.collect());
++                        let hits: Vec<_> = lints.collect();
++                        if !hits.is_empty() {
++                            pattern_lints.insert(key.clone(), hits);
++                        }
+                     }
+                 }
+@@ -1159,5 +1175,8 @@
+                             });
+
+-                        pattern_lints.insert(key.clone(), lints.collect());
++                        let hits: Vec<_> = lints.collect();
++                        if !hits.is_empty() {
++                            pattern_lints.insert(key.clone(), hits);
++                        }
+                     }
+                 }

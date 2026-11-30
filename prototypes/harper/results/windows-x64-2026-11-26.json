@@ -1,0 +1,342 @@
+{
+  "date": "2026-11-26",
+  "instanceType": "m7i-flex.large",
+  "vCPUs": 2,
+  "manifest": {
+    "installed": "H:\\bench\\extensions-final\\dwi-nov.dwi-nov-0.1.0",
+    "version": "0.1.0",
+    "vsixSha256": "5DB61A3142E69FE32B61BEBFF434AD256380CD18512B86C76CDED19D7543E54D",
+    "os": "Microsoft Windows Server 2022 Datacenter",
+    "extension": "dwi-nov.dwi-nov",
+    "cpu": "Intel(R) Xeon(R) Platinum 8488C"
+  },
+  "releaseCommit": "597c22e",
+  "units": {
+    "time": "milliseconds",
+    "memory": "bytes"
+  },
+  "harper": {
+    "compared": "Exact Harper parity on 4970 inputs",
+    "sampleOrder": [
+      "packedWasm",
+      "nativeRust"
+    ],
+    "freshProcessPairs": [
+      [
+        {
+          "cold": 1089.2698999999998,
+          "warm": 5.328199999999924,
+          "worker": "harper-worker.js",
+          "rss": 162369536,
+          "coordinatorPrivateBytes": 28295168,
+          "coordinator": 39329792,
+          "pid": 736,
+          "peak": 217735168,
+          "privateBytes": 194588672,
+          "coordinatorPid": 3744
+        },
+        {
+          "cold": 1030.8415,
+          "warm": 3.4580000000000837,
+          "worker": "harper-worker.js",
+          "rss": 161685504,
+          "coordinatorPrivateBytes": 23908352,
+          "coordinator": 36466688,
+          "pid": 860,
+          "peak": 215207936,
+          "privateBytes": 193671168,
+          "coordinatorPid": 4544
+        },
+        {
+          "cold": 973.5802999999999,
+          "warm": 3.65969999999993,
+          "worker": "harper-worker.js",
+          "rss": 165572608,
+          "coordinatorPrivateBytes": 29347840,
+          "coordinator": 39641088,
+          "pid": 1284,
+          "peak": 219140096,
+          "privateBytes": 199188480,
+          "coordinatorPid": 3948
+        },
+        {
+          "cold": 985.5533,
+          "warm": 3.7544000000000324,
+          "worker": "harper-worker.js",
+          "rss": 167141376,
+          "coordinatorPrivateBytes": 29331456,
+          "coordinator": 39157760,
+          "pid": 1520,
+          "peak": 220823552,
+          "privateBytes": 200114176,
+          "coordinatorPid": 2760
+        },
+        {
+          "cold": 1013.3364,
+          "warm": 3.8722000000000207,
+          "worker": "harper-worker.js",
+          "rss": 161804288,
+          "coordinatorPrivateBytes": 29315072,
+          "coordinator": 39161856,
+          "pid": 3228,
+          "peak": 215363584,
+          "privateBytes": 193646592,
+          "coordinatorPid": 4956
+        },
+        {
+          "cold": 954.7602,
+          "warm": 4.091000000000122,
+          "worker": "harper-worker.js",
+          "rss": 162545664,
+          "coordinatorPrivateBytes": 24993792,
+          "coordinator": 36499456,
+          "pid": 4508,
+          "peak": 218066944,
+          "privateBytes": 194416640,
+          "coordinatorPid": 4016
+        }
+      ],
+      [
+        {
+          "cold": 438.29280000000006,
+          "warm": 2.024499999999989,
+          "worker": "dwi-harper.exe",
+          "rss": 90046464,
+          "coordinatorPrivateBytes": 29450240,
+          "coordinator": 40460288,
+          "pid": 3520,
+          "peak": 90525696,
+          "privateBytes": 92729344,
+          "coordinatorPid": 4656
+        },
+        {
+          "cold": 329.4724,
+          "warm": 2.2111999999999625,
+          "worker": "dwi-harper.exe",
+          "rss": 88047616,
+          "coordinatorPrivateBytes": 29372416,
+          "coordinator": 41365504,
+          "pid": 1560,
+          "peak": 90083328,
+          "privateBytes": 91295744,
+          "coordinatorPid": 2272
+        },
+        {
+          "cold": 358.96349999999995,
+          "warm": 2.002999999999986,
+          "worker": "dwi-harper.exe",
+          "rss": 89436160,
+          "coordinatorPrivateBytes": 29425664,
+          "coordinator": 39329792,
+          "pid": 1548,
+          "peak": 89903104,
+          "privateBytes": 92024832,
+          "coordinatorPid": 1388
+        },
+        {
+          "cold": 343.39820000000003,
+          "warm": 2.1515999999999735,
+          "worker": "dwi-harper.exe",
+          "rss": 89354240,
+          "coordinatorPrivateBytes": 24023040,
+          "coordinator": 36683776,
+          "pid": 4464,
+          "peak": 89825280,
+          "privateBytes": 92143616,
+          "coordinatorPid": 4632
+        },
+        {
+          "cold": 385.2781,
+          "warm": 2.3240000000000123,
+          "worker": "dwi-harper.exe",
+          "rss": 89026560,
+          "coordinatorPrivateBytes": 29323264,
+          "coordinator": 41660416,
+          "pid": 3036,
+          "peak": 89509888,
+          "privateBytes": 92389376,
+          "coordinatorPid": 3304
+        },
+        {
+          "cold": 363.9239,
+          "warm": 2.223700000000008,
+          "worker": "dwi-harper.exe",
+          "rss": 89034752,
+          "coordinatorPrivateBytes": 29429760,
+          "coordinator": 39411712,
+          "pid": 1372,
+          "peak": 89522176,
+          "privateBytes": 92659712,
+          "coordinatorPid": 3440
+        }
+      ]
+    ],
+    "corpus": [
+      {
+        "cases": 4970,
+        "findings": 3347,
+        "scored": 1360,
+        "worker": "harper-worker.js",
+        "rss": 314105856,
+        "coordinatorPrivateBytes": 38912000,
+        "coordinator": 53514240,
+        "pid": 4036,
+        "peak": 315047936,
+        "privateBytes": 375300096,
+        "coordinatorPid": 4504
+      },
+      {
+        "cases": 4970,
+        "findings": 3347,
+        "scored": 1360,
+        "worker": "dwi-harper.exe",
+        "rss": 147230720,
+        "coordinatorPrivateBytes": 27656192,
+        "coordinator": 44642304,
+        "pid": 4572,
+        "peak": 161280000,
+        "privateBytes": 174415872,
+        "coordinatorPid": 3220
+      }
+    ]
+  },
+  "lifecycle": {
+    "measurements": [
+      {
+        "cycle": 0,
+        "coldMs": 292.79909999999995,
+        "idleMs": 3028,
+        "workerGone": true,
+        "coordinatorGone": true
+      },
+      {
+        "cycle": 1,
+        "coldMs": 252.4015999999997,
+        "idleMs": 3016,
+        "workerGone": true,
+        "coordinatorGone": true
+      },
+      {
+        "cycle": 2,
+        "coldMs": 266.2002999999995,
+        "idleMs": 3016,
+        "workerGone": true,
+        "coordinatorGone": true
+      },
+      {
+        "combined": {
+          "harper": 3476,
+          "coordinator": 4720,
+          "candle": 3324,
+          "rows": [
+            {
+              "IDProcess": 3476,
+              "WorkingSet": 89350144,
+              "WorkingSetPrivate": 72712192,
+              "ExclusiveResident": 86986752,
+              "PrivateBytes": 92041216
+            },
+            {
+              "IDProcess": 4720,
+              "WorkingSet": 40321024,
+              "WorkingSetPrivate": 16003072,
+              "ExclusiveResident": 16670720,
+              "PrivateBytes": 59977728
+            },
+            {
+              "IDProcess": 3324,
+              "WorkingSet": 202665984,
+              "WorkingSetPrivate": 195874816,
+              "ExclusiveResident": 199389184,
+              "PrivateBytes": 203169792
+            }
+          ]
+        }
+      },
+      {
+        "candleIdleMs": 5033
+      },
+      {
+        "focusReleaseMs": 30,
+        "peerHarperReused": true,
+        "peerCandleRequestCompleted": true,
+        "lastLeaseReleased": true
+      }
+    ],
+    "harperCancellationAndRetry": true
+  },
+  "installedExtensionHost": {
+    "editorBlurMs": [
+      54,
+      89
+    ],
+    "externalApplication": {
+      "extension": "dwi-nov.dwi-nov",
+      "installed": "H:\\bench\\extensions-final\\dwi-nov.dwi-nov-0.1.0",
+      "initialFocus": true,
+      "firstReview": true,
+      "editorBlurMs": 89,
+      "externalLaunchToCheckMs": 8010,
+      "nativeExited": true,
+      "coordinatorExited": true,
+      "finalWindowFocus": true,
+      "error": "Error: Timed out waiting for ()=>osBlur&&!alive(h.pid)&&!alive(h.coordinatorPid)"
+    },
+    "environment": "SSM service desktop without an interactive login"
+  },
+  "candle": [
+    {
+      "event": "two-clients",
+      "pid": 1944,
+      "ms": 2795.344,
+      "VmRSS": 205516800,
+      "VmHWM": 205516800
+    },
+    {
+      "event": "held-out-quality",
+      "total": 54,
+      "gold": {
+        "kinds": 53,
+        "textCases": 32,
+        "text": 31,
+        "questionCases": 22,
+        "questions": 21
+      }
+    },
+    {
+      "event": "warm-rewrite",
+      "count": 54,
+      "p50": 581.122800000001,
+      "p95": 1232.6695
+    },
+    {
+      "event": "cancel-and-disconnect",
+      "cancelMs": 1.3599000000031083,
+      "peerFinishedMs": 2534.0610000000015,
+      "VmRSS": 206843904,
+      "VmHWM": 240476160
+    },
+    {
+      "event": "512-tokens-2048-units",
+      "ms": 30165.438499999997,
+      "VmRSS": 206925824,
+      "VmHWM": 240517120
+    },
+    {
+      "event": "64-spans",
+      "ms": 415.1331000000064,
+      "VmRSS": 206925824,
+      "VmHWM": 240517120
+    },
+    {
+      "event": "512-insertions",
+      "ms": 38514.38590000001,
+      "VmRSS": 197857280,
+      "VmHWM": 240517120
+    },
+    {
+      "event": "shutdown",
+      "ms": 108.1426999999967
+    }
+  ]
+}

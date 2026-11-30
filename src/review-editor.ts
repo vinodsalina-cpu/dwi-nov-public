@@ -24,6 +24,7 @@ export type PanelPage = 'home' | 'recents' | 'draft' | 'logs' | SettingsPage;
 type HomeAction = 'last' | 'new' | 'scratch' | 'recents';
 type StagedInput = {flow: ReviewWorkflow; id: number; branch: number; base: string; dispose: () => void};
 type PanelServices = {
+	viewFocus?: (value: boolean) => void;
 	logs: ReviewLogs;
 	settings(): PanelSettings;
 	update(key: SettingKey, value: unknown): Promise<void>;
@@ -166,9 +167,17 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 			const old = staged.dispose; staged.dispose = staged.flow.subscribe(postInput); old();
 		}
 		if (!this.inTree) this.resumePanel();
+		const visibility = this.panels?.viewFocus && view.onDidChangeVisibility(() => {
+			if (!view.visible) this.panels?.viewFocus?.(false);
+			else post({type: 'query-focus'});
+		});
 		const subscription = webview.onDidReceiveMessage(async message => {
 			if (disposed || !message || typeof message !== 'object') return;
 			const panels = this.panels;
+			if (message.type === 'review-focus') {
+				panels?.viewFocus?.(view.visible && message.focused === true);
+				return;
+			}
 			if (panels) {
 				try {
 					switch (message.type) {
@@ -379,6 +388,8 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 		});
 		view.onDidDispose(() => {
 			disposed = true;
+			visibility?.dispose();
+			this.panels?.viewFocus?.(false);
 			this.clients.delete(post);
 			previewGeneration++;
 			if (this.inTree && staged) { this.parkedInput?.dispose(); this.parkedInput = staged; }
