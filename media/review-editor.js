@@ -712,7 +712,7 @@
 			proposalId:snapshot.rewrite?.id, wording:snapshot.rewrite?.checkedWording,
 			result:action && ['save-mapping','answer-question','resolve-prompt-conflict'].includes(action.type) ? data : undefined});
 		if (action?.type === 'resolve-prompt-conflict' && data.status === 'accepted' && pageStep === 4) {
-			($('conflict-choices').firstElementChild ?? $('copy-prompt')).focus();
+			($('conflict-choices').querySelector('button') ?? $('copy-prompt')).focus();
 		}
 		if (recoveredDraft !== undefined) {
 			editor.value = recoveredDraft;

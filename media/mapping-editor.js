@@ -23,15 +23,23 @@ function createMappingEditor(api) {
 			if ($('answer').value !== value) $('answer').value = value;
 			$('answer-next').disabled = submitting || !value.trim();
 		} else if (preview) {
-			$('original').textContent = preview.message ?? preview.text ?? '';
+			$('original').textContent = preview.choices?.length ? '' : preview.message ?? preview.text ?? '';
 			const choices = $('conflict-choices');
 			choices.hidden = !preview.choices?.length;
-			choices.replaceChildren(...(preview.choices ?? []).map(({heading, excerpt}, choice) =>
-				button((excerpt ? 'Use “' + excerpt + '”' : 'Remove text') + ' from ' + heading, () => {
-					if (dirty() || saving) return;
-					api.postMessage({type:'resolve-prompt-conflict', choice, version:source.version, revision:source.revision,
-						proposalId:source.proposalId, frameId:source.mappingId, editVersion:source.mapping.editVersion});
-				})));
+			choices.replaceChildren();
+			for (const [i, message] of (preview.conflictMessages ?? []).entries()) {
+				const group = el('fieldset');
+				group.append(el('legend', message));
+				const first = i * 2;
+				for (const [j, {heading, excerpt}] of preview.choices.slice(first, first + 2).entries()) {
+					group.append(button((excerpt ? 'Use “' + excerpt + '”' : 'Remove text') + ' from ' + heading, () => {
+						if (dirty() || saving) return;
+						api.postMessage({type:'resolve-prompt-conflict', choice: first + j, version:source.version, revision:source.revision,
+							proposalId:source.proposalId, frameId:source.mappingId, editVersion:source.mapping.editVersion});
+					}));
+				}
+				choices.append(group);
+			}
 			const list = $('answered'); list.replaceChildren();
 			for (const item of source.mapping.answers ?? []) {
 				const question = preview.questions.find(q => q.id === item.questionId);

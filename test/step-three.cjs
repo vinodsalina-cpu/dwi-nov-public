@@ -338,6 +338,40 @@ test('Step 4 resolves either PostgreSQL retry choice and keeps Step 3 in sync', 
 	}
 });
 
+test('two independent PostgreSQL conflicts keep copying blocked until both choices are saved', async t => {
+	const {promptPreview} = require('../out/core/clarification');
+	const [example] = require('../prototypes/step-four/results/inputs.json');
+	const wording = example.wording.replaceAll('50k', '50,000');
+	const original = {...example.originalSections, objective: example.originalSections.objective.map(row => row.replaceAll('50k', '50,000'))};
+	for (const order of [['retry twice', 'around 10k rows'], ['around 10k rows', 'retry twice'],
+		['around 50k rows', 'retry once']]) {
+		const s = harness(t, async (text, _, id) => ({...parsed(text, id), reviewFields: original}), undefined, wording);
+		await until(() => s.state()?.status === 'ready', 'initial mapping');
+		const mapping = s.state().mapping;
+		const objective = original.objective[0].split('\n').map((row, i) =>
+			row.replace('retry 3 times', 'retry twice').replace('50,000', i ? '10k' : '50k'));
+		const requirements = original.requirements.map(row => row.replace('retry 3 times', 'retry once'));
+		s.accept('save-step-three-mapping', {frameId: mapping.frame.id, editVersion: mapping.editVersion, fields: {requirements, objective}});
+		await until(() => s.state()?.status === 'ready', 'two conflicts saved');
+		const proposalId = s.flow.snapshot.rewrite.id;
+		s.accept('check-mapping', {proposalId, wording});
+		for (const [step, excerpt] of order.entries()) {
+			const current = s.flow.snapshot.mapping;
+			const preview = promptPreview(current, wording);
+			assert.equal(preview.text, undefined);
+			assert.equal(promptPreview(s.state().mapping, wording).text, undefined);
+			assert.equal(preview.choices.length, step === 0 ? 4 : 2);
+			const choice = preview.choices.findIndex(option => option.excerpt === excerpt);
+			assert.notEqual(choice, -1);
+			s.accept('resolve-prompt-conflict', {proposalId, frameId: current.frame.id, editVersion: current.editVersion, choice});
+		}
+		const expected = wording.split('\n')[0].replace('retry 3 times', order.find(s => s.startsWith('retry')))
+			.replace('around 50,000 rows', order.find(s => s.startsWith('around')));
+		assert.equal(promptPreview(s.flow.snapshot.mapping, wording).text, expected);
+		assert.equal(promptPreview(s.state().mapping, wording).text, expected);
+	}
+});
+
 test('recovery keeps questions editable and revised wording can leave a blocked state', async t => {
 	const s = harness(t, async (wording, _, id) => parsed(wording, id, [], wording.includes('formatter')));
 	await until(() => s.state()?.status === 'questions', 'recovery question');

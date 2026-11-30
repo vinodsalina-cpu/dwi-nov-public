@@ -410,7 +410,8 @@ textarea.clarification-answer { resize: vertical; min-block-size: 3.35em; }
 #mapping-review { block-size: auto; padding-inline: 4px; }
 #mapping-review #original, #mapping-review blockquote { white-space: pre-wrap; user-select: text; }
 #mapping-review #original { line-height: 1.5; }
-#conflict-choices:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 6px; }
+#mapping-review #conflict-choices fieldset { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin-block: 8px 12px; border: 0; }
+#conflict-choices legend { padding: 0; margin-block-end: 6px; }
 #conflict-choices button { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
 #mapping-review #clarify label { display: block; margin-block: 5px; }
 #mapping-review textarea { display: block; width: 100%; box-sizing: border-box; padding: 5px; font: inherit; resize: vertical; }
