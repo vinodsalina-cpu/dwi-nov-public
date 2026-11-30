@@ -130,7 +130,7 @@ function restoreCountNotation(source: string, edited: string) {
 }
 
 // An unqualified prohibition on omissions repeats a request for a complete deliverable.
-const repeatedCompleteness = /(\b(?:Provide|Give|Include|Deliver) (?:the )?(?:complete|full)(?:, [a-z-]+)? (?:code|implementation|instructions|document|report)) without (?:skipping|omitting) (?:anything|any (?:parts|steps|sections|details))(?=[.!?]|$)/giu;
+const repeatedCompleteness = /(\b(?:Provide|Give|Include|Deliver) (?:the )?(?:complete|full)(?:, [a-z-]+)? (?:source code|code|implementation|instructions|document|report)) without (?:skipping|omitting) (?:anything|any (?:parts|steps|sections|details|lines)(?: or (?:parts|steps|sections|details|lines))?)(?=[.!?]|$)/giu;
 
 const courtesyOnly = /^(?:hi|hey|hello|thanks|thanks in advance|thank you|many thanks)[.!?,]*$/iu;
 
