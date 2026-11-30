@@ -404,3 +404,14 @@ test('protects whole quoted strings without mistaking contractions or code for p
 	const protectedText = request.source.protectedLiterals.map(({range}) => text.slice(boundaries.get(range.start), boundaries.get(range.end)));
 	assert.deepEqual(protectedText, exact);
 });
+
+test('Harper leaves intentional quoted misspellings alone and still checks nearby prose', async () => {
+	const harper = await createHarperReviewer();
+	try {
+		const text = "The page shows 'pasword required'. Correct the pasword message.";
+		const {findings} = await harper.check({text, revision:1});
+		const inside = text.indexOf('pasword'), outside = text.lastIndexOf('pasword');
+		assert.ok(!findings.some(f => f.start <= inside && inside < f.end));
+		assert.ok(findings.some(f => f.kind === 'Spelling' && f.start === outside));
+	} finally { await harper.dispose(); }
+});
