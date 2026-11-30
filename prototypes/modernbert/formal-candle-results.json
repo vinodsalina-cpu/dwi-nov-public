@@ -1,0 +1,366 @@
+{
+  "environment": "Linux ARM64, two vCPUs, 3 GiB container",
+  "runtime": "Candle v13 Q8_0 backbone, FP32 task heads, CPU",
+  "vsixSha256": "4e858804996b98248331011941b8516f3e3d2d8e80cfb77ea34cd4fa0f241cf0",
+  "timing": "Eight warm runs per variant in alternating order, from request creation through final edit application. The original bypasses inference.",
+  "coldFirstPromptMs": {
+    "shared": 1645.966917,
+    "separate": 1906.9709589999998
+  },
+  "results": [
+    {
+      "source": "Test the export. Test the export.",
+      "obligations": [
+        "Test the export"
+      ],
+      "original": {
+        "text": "Test the export. Test the export.",
+        "findings": [],
+        "samplesMs": [
+          0.11312499999985448,
+          0.07895800000187592,
+          0.06712499999412103,
+          0.054708000003302004,
+          0.05908300000010058,
+          0.061917000013636425,
+          0.058540999991237186,
+          0.10099999999511056
+        ],
+        "medianMs": 0.06452100000387873,
+        "obligationsPreserved": [
+          "Test the export"
+        ]
+      },
+      "shared": {
+        "text": "Test the export.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ],
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          1402.1085409999996,
+          1324.2503340000003,
+          957.0979999999981,
+          1339.4719590000022,
+          1388.9013750000013,
+          920.4014999999927,
+          1240.0624589999934,
+          1125.2572919999948
+        ],
+        "medianMs": 1282.1563964999968,
+        "obligationsPreserved": [
+          "Test the export"
+        ]
+      },
+      "separate": {
+        "text": "Test the export.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ],
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          1699.5595430000003,
+          1780.241625999999,
+          1159.9172920000055,
+          1697.973543,
+          1105.588459000006,
+          1302.890292000011,
+          1703.501501000006,
+          1176.2723339999939
+        ],
+        "medianMs": 1500.4319175000055,
+        "obligationsPreserved": [
+          "Test the export"
+        ]
+      }
+    },
+    {
+      "source": "Test the export. Test the export on Windows too.",
+      "obligations": [
+        "Test the export generally",
+        "Include a Windows export test as additional coverage"
+      ],
+      "original": {
+        "text": "Test the export. Test the export on Windows too.",
+        "findings": [],
+        "samplesMs": [
+          0.10066700000061246,
+          0.10425000000032014,
+          0.09287499999481952,
+          0.08741700000246055,
+          0.06462499999906868,
+          0.0549170000012964,
+          0.10050000000046566,
+          0.09283400001004338
+        ],
+        "medianMs": 0.09285450000243145,
+        "obligationsPreserved": [
+          "Test the export generally",
+          "Include a Windows export test as additional coverage"
+        ]
+      },
+      "separate": {
+        "text": "Test the export. Test the export on Windows too.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ],
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          2004.1319590000003,
+          1586.8807089999973,
+          1484.8041250000024,
+          1789.1366669999989,
+          1690.2225840000028,
+          1940.4085010000126,
+          1961.0063760000048,
+          2008.8300839999865
+        ],
+        "medianMs": 1864.7725840000057,
+        "obligationsPreserved": [
+          "Test the export generally",
+          "Include a Windows export test as additional coverage"
+        ]
+      },
+      "shared": {
+        "text": "Test the export. Test the export on Windows too.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ],
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          1650.717251,
+          1612.7972499999996,
+          1309.8650009999983,
+          1564.8701260000016,
+          1028.1821679999994,
+          1605.940499999997,
+          1593.2196669999976,
+          1593.5142930000002
+        ],
+        "medianMs": 1593.3669799999989,
+        "obligationsPreserved": [
+          "Test the export generally",
+          "Include a Windows export test as additional coverage"
+        ]
+      }
+    },
+    {
+      "source": "Update the export and keep CSV quoting as it is, but do not deploy until I approve.",
+      "obligations": [
+        "Update the export",
+        "Preserve existing CSV quoting",
+        "Withhold deployment until the author approves"
+      ],
+      "original": {
+        "text": "Update the export and keep CSV quoting as it is, but do not deploy until I approve.",
+        "findings": [],
+        "samplesMs": [
+          0.4168339999996533,
+          0.46137499999895226,
+          0.12383299999783048,
+          0.14541599999938626,
+          0.15625,
+          0.19070800000918098,
+          0.20229200000176206,
+          0.19366699999955017
+        ],
+        "medianMs": 0.19218750000436557,
+        "obligationsPreserved": [
+          "Update the export",
+          "Preserve existing CSV quoting",
+          "Withhold deployment until the author approves"
+        ]
+      },
+      "shared": {
+        "text": "Update the export and keep CSV quoting as it is, but do not deploy until I approve.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          1263.5071670000016,
+          969.1466249999976,
+          1299.8812509999989,
+          1138.1665829999984,
+          1099.929667999997,
+          1283.5566249999974,
+          1303.5172090000124,
+          838.8809170000022
+        ],
+        "medianMs": 1200.836875,
+        "obligationsPreserved": [
+          "Update the export",
+          "Preserve existing CSV quoting",
+          "Withhold deployment until the author approves"
+        ]
+      },
+      "separate": {
+        "text": "Update the export and keep CSV quoting as it is, but do not deploy until I approve.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          1828.012166999999,
+          1314.827376000001,
+          1811.6549590000068,
+          1235.5819590000028,
+          1838.9123749999999,
+          1871.4408339999936,
+          1824.5694179999991,
+          1528.5202509999945
+        ],
+        "medianMs": 1818.112188500003,
+        "obligationsPreserved": [
+          "Update the export",
+          "Preserve existing CSV quoting",
+          "Withhold deployment until the author approves"
+        ]
+      }
+    },
+    {
+      "source": "hey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry once. use async if possible because data is big around 10k rows, make it clean and fast, give full code dont skip anything",
+      "obligations": [
+        "Provide a Python script",
+        "Fetch API data and save it in PostgreSQL",
+        "Handle connection failure and retry once",
+        "Use async if possible",
+        "Account for around 10k rows",
+        "Keep the code clean and fast",
+        "Provide complete code without omissions"
+      ],
+      "original": {
+        "text": "hey i need python script to fetch data from api and save in postgres db, also handle error if connection fail and retry once. use async if possible because data is big around 10k rows, make it clean and fast, give full code dont skip anything",
+        "findings": [],
+        "samplesMs": [
+          0.14470900000014808,
+          0.15725000000020373,
+          0.22995900000387337,
+          0.2232499999954598,
+          0.3926659999997355,
+          0.2490830000024289,
+          0.14604200000758283,
+          0.1279590000049211
+        ],
+        "medianMs": 0.19024999999783176,
+        "obligationsPreserved": [
+          "Provide a Python script",
+          "Fetch API data and save it in PostgreSQL",
+          "Handle connection failure and retry once",
+          "Use async if possible",
+          "Account for around 10k rows",
+          "Keep the code clean and fast",
+          "Provide complete code without omissions"
+        ]
+      },
+      "separate": {
+        "text": "Provide a Python script to fetch data from an API and save in a PostgreSQL database. Also handle the error if the connection fails and retry once. Use asynchronous processing if possible because data is large (around 10k rows). Make it clean and fast. Provide the full code. Do not skip anything.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ],
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          4070.711086000001,
+          4860.932917999999,
+          4026.753877000003,
+          4808.271752000001,
+          4753.593252000006,
+          3338.190917999993,
+          3923.764252000008,
+          4565.652585000018
+        ],
+        "medianMs": 4318.18183550001,
+        "obligationsPreserved": [
+          "Provide a Python script",
+          "Fetch API data and save it in PostgreSQL",
+          "Handle connection failure and retry once",
+          "Use async if possible",
+          "Account for around 10k rows",
+          "Keep the code clean and fast",
+          "Provide complete code without omissions"
+        ]
+      },
+      "shared": {
+        "text": "Provide a Python script to fetch data from an API and save in a PostgreSQL database. Also handle the error if the connection fails and retry once. Use asynchronous processing if possible because data is large (around 10k rows). Make it clean and fast. Provide the full code. Do not skip anything.",
+        "findings": [
+          [
+            "register",
+            "structure",
+            "repetition"
+          ],
+          [
+            "register",
+            "structure",
+            "repetition"
+          ]
+        ],
+        "samplesMs": [
+          2765.525418000001,
+          2925.183377000001,
+          2511.562751000005,
+          3474.037710000004,
+          2565.785334999993,
+          3208.7249599999923,
+          3433.052125999995,
+          3315.12191799999
+        ],
+        "medianMs": 3066.9541684999967,
+        "obligationsPreserved": [
+          "Provide a Python script",
+          "Fetch API data and save it in PostgreSQL",
+          "Handle connection failure and retry once",
+          "Use async if possible",
+          "Account for around 10k rows",
+          "Keep the code clean and fast",
+          "Provide complete code without omissions"
+        ]
+      }
+    }
+  ]
+}
