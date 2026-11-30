@@ -19,6 +19,12 @@ DWI_CANDLE_BUNDLE="$BUNDLE" pnpm exec vsce package --target linux-arm64 --allow-
 
 Select the matching VSCE target for each build. Packaging builds the locked Rust worker from the current checkout using Cargo. The bundler verifies the checkpoint assets, includes the worker and records a runtime identity for cross-window discovery. The Candle package contains no ONNX graphs, ONNX Runtime libraries or Node tokenizer binding.
 
+### Optional Qwen formal rewrite
+
+Set `DWI_QWEN_BUNDLE` to an absolute directory containing the Q8_0 Qwen 3.5 0.8B text GGUF named `qwen.gguf` and its tokenizer named `qwen-tokenizer.json`. The existing packaging command verifies both SHA-256 digests and includes the native Qwen worker. Use the [pinned GGUF](https://registry.ollama.ai/v2/library/qwen3.5/blobs/sha256:889ea3b9143cdc32146c7d530ce5f3d452ec18069086f6f4167ce9ae72a9691f) and the [pinned Qwen tokenizer](https://huggingface.co/Qwen/Qwen3.5-0.8B/resolve/2fc06364715b967f1860aea9cf38778875588b17/tokenizer.json).
+
+Select `dwiNov.formalRewrite: candle-qwen` in VS Code. An existing `ollama` setting also selects Candle Qwen. The worker reads the local files on its first request and shares the weights between up to two sentence requests. It releases the model after the full rewrite settles or is cancelled. The grammar, formality, concision, coherence and meaning checks still run in order.
+
 ## Verification
 
 Run the project tests in the claimed Linux test container. Compile and stage the Candle bundle through the package command above. The parity harness consumes the example JSONL and matching rewrite/mapping reference outputs produced by the existing FP32 parity workflow.

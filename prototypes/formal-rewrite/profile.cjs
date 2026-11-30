@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const {performance} = require('node:perf_hooks');
 const {setTimeout: delay} = require('node:timers/promises');
 const {ReviewWorkflow, localServices} = require('../../out/core/review-workflow.js');
+const {rewriteFormal} = require('../../out/core/formal-rewrite.js');
+const {completeWithQwen} = require('../../out/core/qwen-rewrite.js');
 const examples = require('./examples.json');
 const [postgres] = require('../step-four/postgres-prose-edit.json');
 
@@ -57,7 +59,10 @@ async function run(example) {
 		rewrite(request, signal) {
 			modelInput = request.source.text;
 			assert.equal(modelInput, example.original);
-			return localServices.rewrite(request, signal);
+			// Preserve the original Ollama lifecycle for historical comparisons.
+			return rewriteFormal(request, signal, (input, system, cancellation, schema) =>
+				completeWithQwen(input, system, cancellation, 'rewrite', schema,
+					/^(Review these|Compare the original)/.test(system) ? 0 : '30s'));
 		},
 	});
 	function send(type, fields = {}) {

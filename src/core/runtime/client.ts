@@ -10,6 +10,7 @@ type Inputs = {
 	harper: HarperHandoff;
 	parse: EditRequest;
 	rewrite: EditRequest;
+	qwenRewrite: EditRequest;
 	probe: {sentences: string[]; kinds: Probe[]};
 	formalVerb: string;
 };
@@ -77,6 +78,7 @@ export class RuntimeClient {
 	}
 	harper = (draft: HarperHandoff, signal: AbortSignal) => this.call('harper', draft, signal) as Promise<HarperReview>;
 	rewrite = (request: EditRequest, signal: AbortSignal) => this.call('rewrite', request, signal);
+	qwenRewrite = (request: EditRequest, signal: AbortSignal) => this.call('qwenRewrite', request, signal);
 	parse = (request: EditRequest, signal: AbortSignal) => this.call('parse', request, signal);
 	probe = (sentences: string[], kinds: Probe[], signal: AbortSignal) => this.call('probe', {sentences, kinds}, signal);
 	formalVerb = async (followingText: string, signal: AbortSignal) => {

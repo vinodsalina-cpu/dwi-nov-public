@@ -7,12 +7,12 @@ const {applyEditResult} = require('../out/core/edit-contract');
 const request = text => createRewriteRequest({text, revision:1}, 'source', 'job');
 const signal = new AbortController().signal;
 function scripted(replies, calls = [], explicitPasses = false) {
-	return async (input, system, _, operation, format) => {
+	return async (input, system, _, format) => {
 		const payload = JSON.parse(input);
 		if (!explicitPasses && /^(Use formal, direct|Remove only wording)/u.test(system)) {
 			return JSON.stringify({text:payload.sentence});
 		}
-		calls.push({input:payload, system, operation, format});
+		calls.push({input:payload, system, format});
 		assert.ok(replies.length, 'unexpected pass');
 		return JSON.stringify(replies.shift());
 	};
@@ -82,6 +82,32 @@ test('reuses isolated copyediting for repeated sentences with missing punctuatio
 	assert.deepEqual(calls[0].input, {sentence:'write the report.'});
 	assert.equal(calls[1].input.sentences.length, 2);
 	assert.equal(applyEditResult(source,result).value.text, 'Write the report.');
+});
+
+test('overlaps two isolated sentence edits and preserves source order across passes', {timeout: 1000}, async () => {
+	const source = request('write the report. fix the spelling. fix the spelling.');
+	const grammarStarted = [];
+	const grammarFinished = [];
+	let resolveFirst;
+	const first = new Promise(resolve => { resolveFirst = resolve; });
+	const complete = async (input, system) => {
+		const payload = JSON.parse(input);
+		if (system.startsWith('Correct grammar')) {
+			assert.deepEqual(Object.keys(payload), ['sentence']);
+			grammarStarted.push(payload.sentence);
+			if (payload.sentence === 'write the report.') await first;
+			else resolveFirst();
+			grammarFinished.push(payload.sentence);
+			return JSON.stringify({text:payload.sentence.replace(/^./, firstLetter => firstLetter.toUpperCase())});
+		}
+		assert.deepEqual(grammarFinished, ['fix the spelling.', 'write the report.']);
+		if (system.startsWith('Review these')) return '{"duplicates":[]}';
+		if (system.startsWith('Compare the original')) return '{"equivalent":true}';
+		return JSON.stringify({text:payload.sentence});
+	};
+	const result = await rewriteFormal(source, AbortSignal.timeout(1000), complete, 2);
+	assert.deepEqual(grammarStarted, ['write the report.', 'fix the spelling.']);
+	assert.equal(applyEditResult(source,result).value.text, 'Write the report. Fix the spelling.');
 });
 
 test('keeps digit counts and removes repeated completeness wording', async () => {

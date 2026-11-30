@@ -17,3 +17,12 @@ hmac = "0.12"
 sha2 = "0.10"
 getrandom = "0.2"
 tokenizers = { version = "=0.22.1", default-features = false, features = ["fancy-regex"] }
+llguidance = { version = "=1.9.1", default-features = false, optional = true }
+
+[features]
+qwen = ["dep:llguidance"]
+
+[[bin]]
+name = "dwi-candle-qwen"
+path = "src/bin/dwi-candle-qwen.rs"
+required-features = ["qwen"]

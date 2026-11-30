@@ -6,8 +6,8 @@ import { hasPlausibleWording, isWordReplacement, meetsDraftMinimums, originalSpa
 	repeatedReplacementWords, replacementCaseMismatch, textIssues, type TextIssue } from './text-review';
 import { combinePreview } from './draft-preview';
 import { createHarperReviewer, type HarperReview } from './harper-review';
-import { rewriteFormal } from './formal-rewrite';
-import { QwenRewriteError } from './qwen-rewrite';
+import { join } from 'node:path';
+import { rewriteWithCandleQwen } from './runtime/candle-qwen';
 import { mapPrompt, readPromptMapping, taskLabel, taskLabels, type PromptMapping } from './prompt-mapping';
 import { RequestReview, type DraftSnapshot, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
 import { applyEditResult, createEditRequest, createSourceSnapshot, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceInput, type SourceSnapshot } from './edit-contract';
@@ -36,7 +36,7 @@ export const localServices: ReviewServices = {
 			await reviewer.dispose();
 		}
 	},
-	rewrite: rewriteFormal,
+	rewrite: (request, signal) => rewriteWithCandleQwen(join(__dirname, '..', 'modernbert'), request, signal),
 };
 
 type Checked = HarperReview & { groups: ReturnType<typeof combinePreview> };
@@ -994,7 +994,7 @@ export class ReviewWorkflow {
 				if (this.stage !== job) return; // A late result cannot complete a retry at the same revision.
 				job.controller.signal.throwIfAborted();
 				const applied = applyEditResult(job.request, response);
-				if (!applied.ok) throw new QwenRewriteError(`The model edit result was rejected (${applied.error.code}). Try again.`);
+				if (!applied.ok) throw new Error(`The model edit result was rejected (${applied.error.code}). Try again.`);
 				let result = applied.value;
 				let questions: { prompt: string; quotes: string[] }[] | undefined;
 				if (this.services.stepThree && (result.kind === 'needs-context' ||
@@ -1012,7 +1012,7 @@ export class ReviewWorkflow {
 					this.commit(result.kind === 'needs-context' ? result.questions.map(item => item.question).join(' ') : result.message);
 					return;
 				}
-				if (!result.text.trim()) throw new QwenRewriteError('The model edits left no request to review. Try again.');
+				if (!result.text.trim()) throw new Error('The model edits left no request to review. Try again.');
 				this.rewriteBases.set(result, job.reviewBase);
 				this.stage = { phase: 'proposal', base: job.base, rewrite: { ...draft, id: this.version + 1,
 					proposed: result.text, source: job.request.source, result,

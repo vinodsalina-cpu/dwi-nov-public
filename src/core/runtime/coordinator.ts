@@ -8,6 +8,7 @@ import { CandleClient } from '../modernbert/candle-client';
 import { openModernBert } from '../modernbert/runtime';
 import { Unsupported } from '../modernbert/source';
 import { forkOptions, type Job } from './client';
+import { rewriteWithCandleQwen } from './candle-qwen';
 
 const bundle = process.argv[2];
 const nativeHarper = join(bundle, process.platform === 'win32' ? 'dwi-harper.exe' : 'dwi-harper');
@@ -109,6 +110,10 @@ async function execute(job: Job, signal: AbortSignal) {
 		stopHarper();
 		await stopped;
 		signal.throwIfAborted();
+	}
+	if (job.op === 'qwenRewrite') {
+		stopCandle();
+		return rewriteWithCandleQwen(bundle, job.input, signal);
 	}
 	candle ??= new CandleClient(bundle);
 	model ??= openModernBert(bundle, candle).catch(error => { model = undefined; throw error; });

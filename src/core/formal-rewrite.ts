@@ -1,6 +1,5 @@
 import {sentences, replaceSentences} from './formal-sentences';
 import { sourceRange, sourceRef, type EditPiece, type EditRequest, type EditSkillResult } from './edit-contract';
-import { completeWithQwen, QwenRewriteError } from './qwen-rewrite';
 import { quotationRanges, sameQuotedText } from './quotation-ranges';
 
 const grammarEdit = [
@@ -33,7 +32,9 @@ const sentenceFormat = object({text: string});
 const duplicatesFormat = object({duplicates: {type: 'array', items: object({remove: integer, keep: integer})}});
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
-const invalid = (reason: string) => new QwenRewriteError(`Formal rewrite stopped. ${reason} Review the wording and try again.`);
+const invalid = (reason: string) => new Error(`Formal rewrite stopped. ${reason} Review the wording and try again.`);
+
+export type FormalCompletion = (input: string, system: string, signal: AbortSignal, schema: object) => Promise<string>;
 
 function protect({source}: EditRequest) {
 	const offsets = new Map(source.boundaries.map(b => [b.id, b.offset]));
@@ -123,13 +124,13 @@ function removeOuterModelQuotes(source: string, edited: string): string {
 }
 
 export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
-	complete = completeWithQwen): Promise<EditSkillResult> {
+	complete: FormalCompletion, concurrency: 1 | 2 = 1): Promise<EditSkillResult> {
 	signal.throwIfAborted();
 	const {masked, pieces, markersIn} = protect(request);
 	const envelope = {schemaVersion: 1 as const, jobId: request.jobId, source: sourceRef(request.source)};
-	async function ask(instruction: string, input: unknown, format: object, last = false) {
+	async function ask(instruction: string, input: unknown, format: object) {
 		signal.throwIfAborted();
-		const raw = await complete(JSON.stringify(input), instruction, signal, 'rewrite', format, last ? 0 : '30s');
+		const raw = await complete(JSON.stringify(input), instruction, signal, format);
 		signal.throwIfAborted();
 		let result: unknown;
 		try { result = JSON.parse(raw); } catch { throw invalid('The model returned invalid JSON.'); }
@@ -139,35 +140,36 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 	let edited = masked;
 	for (const instruction of [grammarEdit, registerEdit, concisionEdit]) {
 		const units = sentences(edited);
-		const variants: string[] = [];
 		const edits = new Map<string, string>();
-		for (const {text: source} of units) {
-			if (courtesyOnly.test(source)) {
-				variants.push(instruction === registerEdit ? '' : source);
-				continue;
-			}
-			// Normalize a missing final period so repeats receive the same edit.
-			const sentence = /[\p{L}\p{N}]$/u.test(source) ? source + '.' : source;
-			let text = edits.get(sentence);
-			if (text === undefined) {
+		// Normalize a missing final period so repeats receive the same edit.
+		const inputs = units.map(({text}) => courtesyOnly.test(text) ? undefined :
+			/[\p{L}\p{N}]$/u.test(text) ? text + '.' : text);
+		const unique = [...new Set(inputs.filter((text): text is string => text !== undefined))];
+		for (let offset = 0; offset < unique.length; offset += concurrency) {
+			await Promise.all(unique.slice(offset, offset + concurrency).map(async sentence => {
 				const reply = await ask(instruction + ' ' + editLimits, {sentence}, sentenceFormat);
 				if (typeof reply.text !== 'string' || !reply.text.trim()) throw invalid('A sentence edit is missing.');
-				text = removeOuterModelQuotes(source, restoreCountNotation(source, reply.text).trim());
+				let text = removeOuterModelQuotes(sentence, restoreCountNotation(sentence, reply.text).trim());
 				if (instruction === concisionEdit) text = text.replace(repeatedCompleteness, '$1');
 				edits.set(sentence, text);
-			}
+			}));
+		}
+		const variants = units.map(({text: source}, index) => {
+			const input = inputs[index];
+			if (input === undefined) return instruction === registerEdit ? '' : source;
+			const text = edits.get(input)!;
 			const safe = text.length > 0 && quantityFacts(source) === quantityFacts(text) && markersIn(source) === markersIn(text) &&
 				optional.test(source) === optional.test(text) && sameQuotedText(source, text) && !/[\r\n]/u.test(text) &&
 				(instruction === grammarEdit || sentences(text).length === 1) &&
 				(instruction !== concisionEdit || onlyRemovesWords(source, text));
-			variants.push(safe ? text : source);
-		}
+			return safe ? text : source;
+		});
 		edited = replaceSentences(edited, units, variants);
 	}
 	const clauses = sentences(edited);
 	let candidate = edited;
 	if (clauses.length > 1) {
-		const {duplicates} = await ask(deduplicate, {sentences: clauses.map(({text}, id) => ({id, text}))}, duplicatesFormat, true);
+		const {duplicates} = await ask(deduplicate, {sentences: clauses.map(({text}, id) => ({id, text}))}, duplicatesFormat);
 		if (!Array.isArray(duplicates)) throw invalid('The duplicate review is missing.');
 		const removed = new Set<number>();
 		const seen = new Map<string, number>();
@@ -197,7 +199,7 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 	if (quantityFacts(masked) !== quantityFacts(candidate)) throw invalid('A quantity or its qualifier was added, removed or changed.');
 	const {equivalent} = await ask(
 		'Compare the original and the copyedited text. Return equivalent=true only if all meaning, optional language, conditions, distinct actions, quantities and scope survive and no new information appears. Direct formal wording, removal of greetings and filler, sentence splits and removal of genuinely identical statements are allowed.',
-		{original: masked, edited: candidate}, object({equivalent: {type: 'boolean'}}), true);
+		{original: masked, edited: candidate}, object({equivalent: {type: 'boolean'}}));
 	if (equivalent !== true) throw invalid('The meaning-preservation check did not pass.');
 	return {...envelope, kind: 'proposal', edits: [{id: 'formal', kind: 'replace',
 		range: sourceRange(request.source, 0, request.source.text.length), content}]};
