@@ -17,7 +17,8 @@ tsconfig.json
 pnpm-lock.yaml
 pnpm-workspace.yaml
 *.vsix
-vendor/**
+vendor/*.tgz
+vendor/*.patch
 native/**
 scripts/bundle-candle.cjs
 prototypes/**
