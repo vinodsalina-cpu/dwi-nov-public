@@ -81,6 +81,15 @@ export function withReviewedMapping(text: string, frame: PromptMapping, parsed: 
     }
   }
   const result = render({wording: text, originalSections: original, userEdits: changes});
+  if (result.status === 'review' && result.conflict) {
+    const [first, second] = result.conflict;
+    const [a, b] = second.heading === 'Requirements' ? [second, first] : [first, second];
+    const quote = (text: string) => text ? '“' + text + '”' : 'to remove the text';
+    const details = a.heading === b.heading
+      ? `${a.heading} has two edits here: ${quote(a.excerpt)} and ${quote(b.excerpt)}.`
+      : `${a.heading} says ${quote(a.excerpt)} and ${b.heading} says ${quote(b.excerpt)}.`;
+    return {text: undefined, message: details + ' Use Back to revise to make the edits agree before copying.'};
+  }
   if (result.status === 'review') return {text: undefined,
     message: `The edited ${result.field} could not be matched to the prompt. Use Back to revise and edit the wording directly.`};
   return {text: notes.length ? [result.prompt, ...notes].join('\n\n') : result.prompt};

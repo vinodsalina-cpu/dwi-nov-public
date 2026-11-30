@@ -287,6 +287,24 @@ test('Step 4 uses the last Step 3 requirement edit when revisiting the same pros
 	}
 });
 
+test('Step 4 names conflicting PostgreSQL retry edits and releases the prompt when they agree', () => {
+	const {promptPreview} = require('../out/core/clarification');
+	const [{wording, originalSections}] = require('../prototypes/step-four/results/inputs.json');
+	const original = {...parsed(wording, 'postgres'), reviewFields: originalSections};
+	const requirements = originalSections.requirements.map(row => row.replace('retry 3 times', 'retry once'));
+	function preview(retries) {
+		const objective = originalSections.objective[0].split('\n').map(row => row.replace('retry 3 times', retries));
+		const frame = {...original, reviewFields: {...originalSections, requirements, objective}};
+		return promptPreview({frame, parsed: original}, wording);
+	}
+	const blocked = preview('retry twice');
+	assert.equal(blocked.text, undefined);
+	assert.match(blocked.message, /Requirements says “retry once” and Objective says “retry twice”/);
+	const resolved = preview('retry once');
+	assert.equal(resolved.message, undefined);
+	assert.equal(resolved.text, wording.split('\n')[0].replace('retry 3 times', 'retry once'));
+});
+
 test('recovery keeps questions editable and revised wording can leave a blocked state', async t => {
 	const s = harness(t, async (wording, _, id) => parsed(wording, id, [], wording.includes('formatter')));
 	await until(() => s.state()?.status === 'questions', 'recovery question');

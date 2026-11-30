@@ -16,6 +16,23 @@ function foldRepeatedRequest(wording: string) {
 }
 
 type SourceEdit = {start: number; end: number; text: string};
+type ReviewedEdit = SourceEdit & {heading: string};
+type ConflictSide = {heading: string; excerpt: string};
+type RenderResult = {status: 'ready'; prompt: string} |
+  {status: 'review'; field: keyof ReviewFields; conflict?: [ConflictSide, ConflictSide]};
+
+function describeOverlap(source: string, first: ReviewedEdit, second: ReviewedEdit): [ConflictSide, ConflictSide] {
+  // Quote both alternatives over the same source span. Include the preceding word
+  // and finish the last word so character-level patches read as “retry once”.
+  const start = Math.min(first.start, second.start), end = Math.max(first.end, second.end);
+  const prefix = source.slice(0, start).match(/[\p{L}\p{N}_-]+[ \t]*$/u)?.[0] ?? '';
+  const suffix = source.slice(end).match(/^[\p{L}\p{N}_-]+/u)?.[0] ?? '';
+  const side = (edit: ReviewedEdit) => ({
+    heading: edit.heading,
+    excerpt: (prefix + source.slice(start, edit.start) + edit.text + source.slice(edit.end, end) + suffix).trim(),
+  });
+  return [side(first), side(second)];
+}
 
 // Locate the whole reviewed row before narrowing it to the characters the author changed.
 function locateEdit(source: string, before: string, after: string, folded: boolean): SourceEdit | undefined {
@@ -40,12 +57,13 @@ function locateEdit(source: string, before: string, after: string, folded: boole
   return {start: start + left, end: start + before.length - right, text: after.slice(left, after.length - right)};
 }
 
-function renderProse(wording: string, original: ReviewFields, reviewed: ReviewFields, fields: (keyof ReviewFields)[]) {
+function renderProse(wording: string, original: ReviewFields, reviewed: ReviewFields, fields: (keyof ReviewFields)[]): RenderResult {
   const source = foldRepeatedRequest(wording);
-  const edits: SourceEdit[] = [];
+  const edits: ReviewedEdit[] = [];
   for (const field of fields) {
     const review = {status: 'review' as const, field};
-    if (!fieldHeadings[field] || /^\s*(?:[-*+] |#{1,6} |>|\d+[.)] )/m.test(wording) || /[\x60~<>]/.test(wording)) return review;
+    const heading = fieldHeadings[field];
+    if (!heading || /^\s*(?:[-*+] |#{1,6} |>|\d+[.)] )/m.test(wording) || /[\x60~<>]/.test(wording)) return review;
     // The mappings editor displays multiline values as individual textarea rows.
     const rows = (values: string[] = []) => values.flatMap(value => value.split(/\r?\n/));
     const before = rows(original[field]), after = rows(reviewed[field]);
@@ -54,9 +72,12 @@ function renderProse(wording: string, original: ReviewFields, reviewed: ReviewFi
       if (row === after[i]) continue;
       const edit = locateEdit(source, row, after[i], source !== wording);
       if (!edit || before.includes(after[i]) || before.indexOf(row) !== before.lastIndexOf(row)) return review;
-      if (edits.some(other => isDeepStrictEqual(other, edit))) continue;
-      if (edits.some(other => edit.start === other.start || (edit.start < other.end && other.start < edit.end))) return review;
-      edits.push(edit);
+      const overlap = edits.find(other => edit.start === other.start || (edit.start < other.end && other.start < edit.end));
+      if (overlap) {
+        if (edit.start === overlap.start && edit.end === overlap.end && edit.text === overlap.text) continue;
+        return {...review, conflict: describeOverlap(source, overlap, {...edit, heading})};
+      }
+      edits.push({...edit, heading});
     }
   }
   let prompt = source;
@@ -66,8 +87,7 @@ function renderProse(wording: string, original: ReviewFields, reviewed: ReviewFi
   return {status: 'ready' as const, prompt};
 }
 
-export function render({wording, originalSections, userEdits}: {wording: string; originalSections: ReviewFields; userEdits: ReviewFields}):
-  {status: 'ready'; prompt: string} | {status: 'review'; field: keyof ReviewFields} {
+export function render({wording, originalSections, userEdits}: {wording: string; originalSections: ReviewFields; userEdits: ReviewFields}): RenderResult {
   const newline = wording.includes('\r\n') ? '\r\n' : '\n';
   const lines = wording.split(/\r?\n/);
   const changes = (Object.keys(userEdits) as (keyof ReviewFields)[]).filter(key =>
