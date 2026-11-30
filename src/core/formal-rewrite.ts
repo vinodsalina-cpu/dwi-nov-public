@@ -107,6 +107,12 @@ function quantityFacts(text: string) {
 	return [...facts].sort().join('|');
 }
 
+function duplicateWords(text: string) {
+	// Model IDs are suggestions. Keep wording that introduces a scope, condition or other distinct words.
+	return text.replace(/^[A-Z](?=[a-z])/u, initial => initial.toLowerCase())
+		.replace(/[,.;]$/u, '').replace(/\b(?:a|an|the|please)\s+/gu, '').replace(/\s+/gu, ' ').trim();
+}
+
 const optional = /\b(?:(?:if|when|where) (?:it is )?(?:possible|feasible|practical)|if you can|prefer(?:s|red|ably)?|optional(?:ly)?)\b/iu;
 
 export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
@@ -158,8 +164,10 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 				throw invalid('A duplicate finding did not identify two source sentences.');
 			}
 			const discard = clauses[pair.remove].text, keep = clauses[pair.keep].text;
-			if (!markersIn(discard) && quantityFacts(discard) === quantityFacts(keep) &&
-				optional.test(discard) === optional.test(keep)) removed.add(pair.remove);
+			if (!markersIn(discard) && duplicateWords(discard) === duplicateWords(keep) &&
+				quantityFacts(discard) === quantityFacts(keep) && optional.test(discard) === optional.test(keep)) {
+				removed.add(pair.remove);
+			}
 		}
 		candidate = replaceSentences(edited, clauses, clauses.map(({text}, id) => removed.has(id) ? '' : text));
 	}

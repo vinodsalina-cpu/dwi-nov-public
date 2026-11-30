@@ -36,6 +36,17 @@ test('copyedits each sentence in isolation before deduplicating the edited prose
 	assert.equal(replies.length,0);
 });
 
+test('reuses isolated copyediting for repeated sentences with missing punctuation', async () => {
+	const source = request('write the report\nwrite the report.');
+	const calls = [];
+	const result = await rewriteFormal(source, signal, scripted([
+		{text:'Write the report.'}, {duplicates:[]}, {equivalent:true},
+	], calls));
+	assert.deepEqual(calls[0].input, {sentence:'write the report.'});
+	assert.equal(calls[1].input.sentences.length, 2);
+	assert.equal(applyEditResult(source,result).value.text, 'Write the report.');
+});
+
 test('keeps original spacing for unchanged copyediting', async () => {
 	const source = request('Retry the PostgreSQL connection once.  \n');
 	const result = await rewriteFormal(source,signal,scripted([{text:'Retry the PostgreSQL connection once.'}]));
@@ -55,11 +66,14 @@ test('keeps local source wording if the model changes a quantity, literal or opt
 	}
 });
 
-test('keeps differing retry and preference clauses when a duplicate finding would collapse them', async () => {
-	const units = ['Retry once if disconnected.', 'Retry twice if disconnected.', 'Use async if possible.', 'Use async.'];
+test('keeps differing retry, preference and scope clauses when a duplicate finding would collapse them', async () => {
+	const units = [
+		'Retry once if disconnected.', 'Retry twice if disconnected.', 'Use async if possible.', 'Use async.',
+		'Test the export.', 'Test the export on Windows too.',
+	];
 	const source = request(units.join(' '));
 	const result = await rewriteFormal(source, signal, scripted([
-		...units.map(text => ({text})), {duplicates:[{remove:1,keep:0},{remove:3,keep:2}]},
+		...units.map(text => ({text})), {duplicates:[{remove:1,keep:0},{remove:3,keep:2},{remove:5,keep:4}]},
 	]));
 	assert.equal(result.kind,'unchanged');
 });
