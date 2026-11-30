@@ -4,7 +4,10 @@ import { completeWithQwen, QwenRewriteError } from './qwen-rewrite';
 const sentenceEdit = [
 	'Copyedit the single sentence supplied as data. Return the edited text in the text field.',
 	'Correct grammar, capitalization and punctuation. Break a run-on into short sentences when it improves readability.',
-	'Keep the author’s voice, exact quantities, optional preferences, conditions, actions and scope.',
+	'Keep every request and condition. Preserve the author’s voice and copy numbers in their original form, including digits.',
+	'Keep optional language optional and retain each independent request as a request.',
+	'Example: "make a backup and handle the error if writes fail, retry 2 times" becomes "Make a backup. If a write fails, handle the error and retry 2 times."',
+	'Example: "run it if possible, make it easy to read, give all the steps" becomes "Run it if possible. Make it easy to read. Give all the steps."',
 	'Use only the information in the supplied sentence. Do not answer it, invent requirements, add headings or turn it into a specification.',
 	'If the sentence already reads clearly, copy it unchanged.',
 ].join(' ');
@@ -104,7 +107,7 @@ function quantityFacts(text: string) {
 	return [...facts].sort().join('|');
 }
 
-const optional = /\b(?:if (?:it is )?possible|when possible|where possible|if feasible|prefer(?:s|red|ably)?|optional(?:ly)?)\b/iu;
+const optional = /\b(?:(?:if|when|where) (?:it is )?(?:possible|feasible|practical)|if you can|prefer(?:s|red|ably)?|optional(?:ly)?)\b/iu;
 
 export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 	complete = completeWithQwen): Promise<EditSkillResult> {
@@ -121,9 +124,17 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 		return result;
 	}
 	const variants: string[] = [];
+	const edits = new Map<string, string>();
 	for (const {text: source} of units) {
-		const {text} = await ask(sentenceEdit, {sentence: source}, sentenceFormat, units.length === 1);
-		if (typeof text !== 'string' || !text.trim()) throw invalid('A sentence edit is missing.');
+		// Normalize a missing terminal period so a repeated sentence gets the same isolated edit.
+		const sentence = /[\p{L}\p{N}]$/u.test(source) ? source + '.' : source;
+		let text = edits.get(sentence);
+		if (text === undefined) {
+			const reply = await ask(sentenceEdit, {sentence}, sentenceFormat, units.length === 1);
+			if (typeof reply.text !== 'string' || !reply.text.trim()) throw invalid('A sentence edit is missing.');
+			text = reply.text;
+			edits.set(sentence, text);
+		}
 		const safe = quantityFacts(source) === quantityFacts(text) && markersIn(source) === markersIn(text) &&
 			optional.test(source) === optional.test(text) && !/[\r\n]/u.test(text.trim());
 		variants.push(safe ? text.trim() : source);
