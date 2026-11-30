@@ -98,3 +98,23 @@ test('reopening any active branch preserves each branch’s text, tags and attac
 		}
 	}
 });
+
+test('open project decisions use distinct candidate values and concrete cross-file evidence', () => {
+	const {attachedContextGaps} = require('../out/core/context-sources');
+	const wording = 'Fetch data from an API and save in PostgreSQL. Retry once if the connection fails.';
+	const doc = (id, content) => ({id, label:id, content, category:'repository'});
+	const api = doc('api.md', 'GET /v1/orders\nThe same ID may appear again.\nDestination: TBD');
+	const sql = doc('schema.sql', 'CREATE TABLE orders (\n id text PRIMARY KEY\n);');
+	const setting = doc('project.md', 'Destination: orders');
+	const gaps = sources => attachedContextGaps(wording, sources);
+	assert.deepEqual(gaps([api]).map(g => g.field), ['Destination']);
+	assert.deepEqual(gaps([api, sql, setting]).map(g => g.field), ['Existing ID policy', 'Connection retry scope']);
+	assert.deepEqual(gaps([api, setting, doc('other', 'Destination: orders')]), []);
+	assert.deepEqual(gaps([api, setting, doc('other', 'Destination: archive')])[0].alternatives, ['archive', 'orders']);
+	assert.deepEqual(gaps([api, sql, setting, doc('rules', 'Connection retry scope: both\nExisting ID policy: reject')]), []);
+	assert.deepEqual(gaps([api, sql, setting, doc('rules', 'Skip duplicate IDs.\nRetry both connections.')]), []);
+	assert.deepEqual(gaps([api, sql, setting, doc('rules', 'Should we upsert?\nRetry API or database?')]).length, 2);
+	assert.deepEqual(gaps([doc('api','GET /orders\nThe same ID will never appear again.'), sql]).map(g => g.field), ['Connection retry scope']);
+	assert.deepEqual(gaps([doc('api.md','GET /v1/orders'), sql]).map(g => g.field), ['Connection retry scope']);
+	assert.deepEqual(gaps([api, doc('schema.sql', 'CREATE TABLE t (name text);'), setting]).map(g => g.field), ['Connection retry scope']);
+});

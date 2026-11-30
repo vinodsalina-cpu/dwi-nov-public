@@ -12,9 +12,9 @@ import { mapPrompt, readPromptMapping, taskLabel, taskLabels, type PromptMapping
 import { RequestReview, type DraftSnapshot, type DraftTimeline, type HarperHandoff, type TextChange } from './request-review';
 import { applyEditResult, createEditRequest, createSourceSnapshot, sourceRef, type AppliedSkillResult, type EditRequest, type Provenance, type SourceSnapshot } from './edit-contract';
 import { createRewriteRequest } from './rewrite-request';
-import { attachedContextReferences, includeContextSources, type ContextSource } from './context-sources';
+import { attachedContextGaps, attachedContextReferences, includeContextSources, type ContextSource } from './context-sources';
 import { answerInput, validateAnswer, type FileAnswer } from './question-input';
-import { activeDecisions, assessStepThree, assessmentWording, commitAnswer, newHistory, restoreClarification, saveStepThreeMapping,
+import { contextQuestion, activeDecisions, assessStepThree, assessmentWording, commitAnswer, newHistory, restoreClarification, saveStepThreeMapping,
 	type ApprovedEvidence, type ClarificationHistory, type Reference, type Response, type StepThreeServices, type StepThreeState } from './step-three';
 
 const noContext: readonly ContextSource[] = Object.freeze([]);
@@ -256,11 +256,31 @@ export class ReviewWorkflow {
 	get contextSources() { return this.sourcesByBranch.get(this.branchId) ?? noContext; }
 	setContextSources(step: string, previous: readonly ContextSource[], sources: readonly ContextSource[]): boolean {
 		if (this.stepIds[0] !== step || this.contextSources !== previous) return false;
+		if (JSON.stringify(previous) === JSON.stringify(sources)) return true;
 		const branch = this.activeBranch;
 		if (sources.length) this.sourcesByBranch.set(branch, sources);
 		else this.sourcesByBranch.delete(branch);
-		if (this.visibleClarification) this.assessClarification(this.visibleClarification, true);
-		else this.commit(this.notice);
+		const confirmed = this.stage.phase === 'confirmed' ? this.stage : undefined;
+		const state = confirmed ? this.stepThree : this.visibleClarification;
+		if (confirmed) {
+			const {confirmed: _wording, restoredConfirmationKind: _kind, ...rewrite} = confirmed.rewrite;
+			this.stage = {phase:'proposal', base:confirmed.base, rewrite};
+		}
+		if (state) {
+			const {history} = state;
+			const ids = (items: readonly ContextSource[]) => attachedContextGaps(history.wording, items).map(gap => contextQuestion(gap).id);
+			const currentIds = new Set(ids(sources));
+			const obsolete = new Set(ids(previous).filter(id => !currentIds.has(id)));
+			const index = history.path.findIndex(({question}) => obsolete.has(question.id) ||
+				question.control.kind === 'fields' && question.control.fields.some(field => obsolete.has(field.id)));
+			if (index >= 0) {
+				history.orphaned.push({steps:history.path.splice(index), at:new Date().toISOString()});
+				history.position = Math.min(history.position, Math.max(0, index - 1));
+				delete history.mappingEdits;
+			}
+			if (confirmed) this.checkWording(history.wording);
+			else this.assessClarification(state, true);
+		} else this.commit(this.notice);
 		return true;
 	}
 	private refreshTimer?: NodeJS.Timeout;
@@ -585,7 +605,7 @@ export class ReviewWorkflow {
 				signal.throwIfAborted();
 				const assessment = await assessStepThree(history, {
 					...services,
-					context: (wording, signal) => this.clarificationEvidence(wording, sources, signal),
+					context: (wording, signal) => this.clarificationEvidence(wording, sources, signal, history.wording),
 				}, stepId(), signal, seed);
 				if (this.assessment !== job || this.stepThree !== state) return;
 				if (preservePosition && position < history.path.length) history.position = position;
@@ -602,17 +622,18 @@ export class ReviewWorkflow {
 
 	private questionKey(id: string) { return `${this.activeBranch}:${id}`; }
 
-	private async clarificationEvidence(wording: string, sources: readonly ContextSource[], signal: AbortSignal): Promise<ApprovedEvidence> {
+	private async clarificationEvidence(wording: string, sources: readonly ContextSource[], signal: AbortSignal, original: string): Promise<ApprovedEvidence> {
 		const attached = attachedContextReferences(wording, sources);
 		const project = await this.services.stepThree?.context?.(wording, signal);
 		signal.throwIfAborted();
-		if (!attached.length) return project ?? {relevance: 'unknown', references: []};
+		const gaps = attachedContextGaps(original, sources);
+		if (!attached.length && !gaps.length) return project ?? {relevance: 'unknown', references: []};
 		const references = [...attached];
 		for (const item of project?.references ?? []) {
 			if (references.length === 3) break;
 			if (!references.some(reference => reference.label === item.label && reference.excerpt === item.excerpt)) references.push(item);
 		}
-		return {relevance: 'match', references};
+		return {relevance: 'match', references, gaps};
 	}
 
 	clarificationResource(version: unknown, id: unknown, field?: unknown) {
@@ -637,9 +658,9 @@ export class ReviewWorkflow {
 		const state = this.visibleClarification;
 		if (!reference || !state) return;
 		const controller = new AbortController();
-		const evidence = await this.clarificationEvidence(assessmentWording(state.history).wording, this.contextSources, controller.signal);
+		const evidence = await this.clarificationEvidence(assessmentWording(state.history).wording, this.contextSources, controller.signal, state.history.wording);
 		if (this.visibleClarification !== state || !this.clarificationResource(version, id)?.reference) return;
-		if (!evidence.references.some(item => item.label === reference.label && item.excerpt === reference.excerpt)) {
+		if (![...evidence.references, ...(evidence.gaps ?? []).map(gap => gap.reference)].some(item => item.label === reference.label && item.excerpt === reference.excerpt)) {
 			throw new Error('This reference changed. Check Context Sources again.');
 		}
 		return reference;

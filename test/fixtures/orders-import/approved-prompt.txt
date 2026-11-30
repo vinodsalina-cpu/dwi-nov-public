@@ -1,0 +1,32 @@
+Provide a Python script to fetch data from an API and save in a PostgreSQL database. Also handle the error if the connection fails and retry once. Use asynchronous processing if possible because data is large (around 10k rows). Make it clean and fast. Provide the full code. Do not skip anything.
+
+Existing ID policy: Update the existing row by id.
+
+Connection retry scope: API connection only
+
+Relevant Context
+
+[Repository] orders-api.md
+# Orders import
+
+Fetch orders with GET /v1/orders. Read records from items and follow next_cursor
+until it is null. Each item has id, updated_at and amount_cents.
+
+The same ID may appear again on a later import.
+Read the API base URL from ORDERS_API_URL and the bearer token from ORDERS_API_TOKEN.
+
+PostgreSQL destination table: TBD
+
+
+[Repository] schema.sql
+CREATE SCHEMA IF NOT EXISTS staging;
+CREATE TABLE staging.orders (
+    id text PRIMARY KEY,
+    updated_at timestamptz NOT NULL,
+    amount_cents integer NOT NULL
+);
+
+
+[Rules] Orders storage rule
+PostgreSQL destination table: staging.orders
+Use DATABASE_URL for the PostgreSQL connection.

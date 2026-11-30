@@ -6,6 +6,7 @@ import { mapWithModernBert } from './core/prompt-mapping';
 import { ReviewWorkflow, localServices, type ReviewServices, type ReviewCommand } from './core/review-workflow';
 import { ReviewLogs } from './core/review-logs';
 import { ReviewEditor, type PanelPage } from './review-editor';
+import { mergeContextSources } from './core/context-sources';
 import { openContextSources } from './context-source-menu';
 import { readPanelSettings, searchableSettings, settingsGroups, settingsSections, type SettingKey } from './review-settings';
 import type { ProjectContextViews } from './project-context/vscode-views';
@@ -327,6 +328,7 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 				await openPage('draft');
 			});
 		}),
+		vscode.commands.registerCommand('dwiNov.attachRepositoryFile', (uri?: vscode.Uri) => openContextSources(workflow, uri ?? true)),
 		vscode.commands.registerCommand('dwiNov.contextSources', () => openContextSources(workflow)),
 		vscode.commands.registerCommand('dwiNov.searchSettings', async () => { const selection = await vscode.window.showQuickPick(searchableSettings, {placeHolder: 'Filter settings by key or path', matchOnDescription: true}); if (selection) await openPage(selection.page, selection.key); }),
 		vscode.commands.registerCommand('dwiNov.open', async () => { ++actionGeneration; await safe('Could not open Dwi Nov', async () => { await openPage('draft'); }); }),
@@ -424,7 +426,10 @@ export function activateReview(context: vscode.ExtensionContext, services: Revie
 			if (!binding) return;
 			const step = workflow.stepIds[0], prior = workflow.contextSources;
 			const sources = await projectViews.attachApprovedSources(binding.projectId);
-			if (sources.length && promptBinding === binding) workflow.setContextSources(step, prior, [...sources]);
+			if (promptBinding === binding) {
+				const direct = prior.filter(item => !item.id.startsWith(binding.projectId + ':'));
+				workflow.setContextSources(step, prior, mergeContextSources(direct, sources));
+			}
 		}))
 	);
 	context.subscriptions.push(...subscriptions);

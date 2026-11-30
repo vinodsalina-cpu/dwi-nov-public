@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import * as vscode from 'vscode';
-import { contextCategories, contextCharacterLimit, type ContextSource } from './core/context-sources';
+import { contextCategories, contextCharacterLimit, mergeContextSources, type ContextSource } from './core/context-sources';
 import type { ReviewWorkflow } from './core/review-workflow';
 
 type Category = keyof typeof contextCategories;
@@ -52,6 +52,10 @@ async function chooseSource(category: Category): Promise<ContextSource | undefin
 		defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
 	}) ?? [];
 	if (!uri) return;
+	return readSourceFile(category, uri);
+}
+
+async function readSourceFile(category: 'repository' | 'documents' | 'rules', uri: vscode.Uri): Promise<ContextSource> {
 	if (uri.scheme !== 'file' || (category === 'repository' && !vscode.workspace.getWorkspaceFolder(uri))) {
 		throw new Error(category === 'repository' ? 'Choose a local workspace file.' : 'Choose a local text file.');
 	}
@@ -86,18 +90,18 @@ async function editContextSources(current: readonly ContextSource[]): Promise<re
 	if (!('category' in selection)) return;
 	const source = await chooseSource(selection.category);
 	if (!source) return;
-	if ('content' in source && !source.content.trim()) throw new Error('The selected source has no text.');
-	const next = [...current.filter(item => item.category !== source.category || item.id !== source.id), source];
-	const characters = next.reduce((total, item) => total + ('content' in item ? item.content.length : 0), 0);
-	if (characters > contextCharacterLimit) throw new Error('The draft already has too much context. Use a smaller excerpt or remove a source.');
-	return next;
+	return mergeContextSources(current, [source]);
 }
 
-export async function openContextSources(workflow: ReviewWorkflow) {
+export async function openContextSources(workflow: ReviewWorkflow, repositoryFile?: true | vscode.Uri) {
 	const step = workflow.stepIds[0];
 	const { contextSources } = workflow;
 	try {
-		const updated = await editContextSources(contextSources);
+		let updated: readonly ContextSource[] | undefined;
+		if (repositoryFile) {
+			const source = repositoryFile === true ? await chooseSource('repository') : await readSourceFile('repository', repositoryFile);
+			if (source) updated = mergeContextSources(contextSources, [source]);
+		} else updated = await editContextSources(contextSources);
 		if (updated && !workflow.setContextSources(step, contextSources, updated)) {
 			void vscode.window.showWarningMessage('The draft or its context changed. Open Context Sources again.');
 		}

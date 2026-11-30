@@ -247,6 +247,12 @@ export class ReviewEditor implements vscode.WebviewViewProvider {
 					return;
 				}
 			}
+			if (message.type === 'attach-repository-file') {
+				if (this.route.page === 'draft' && workflow.stepIds[0] === message.stepId) {
+					await vscode.commands.executeCommand('dwiNov.attachRepositoryFile');
+				}
+				return;
+			}
 			if (message.type === 'input-highlights') {
 				const state = workflow.snapshot;
 				if (state.rewrite?.id !== message.proposalId || typeof message.wording !== 'string') return;

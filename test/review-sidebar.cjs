@@ -317,6 +317,17 @@ module.exports = async function verifySidebar() {
 		assert.equal(panel.el('request').ownerDocument.getElementById('result-pane'), null);
 		assert.equal(panel.el('review').disabled, true);
 		require('./draft-tags.cjs')(panel);
+		const request = panel.el('request');
+		request.value = 'Fetch #';
+		request.selectionStart = request.selectionEnd = request.value.length;
+		request.setRangeText = (value, start, end) => { request.value = request.value.slice(0, start) + value + request.value.slice(end); };
+		const attach = new request.ownerDocument.defaultView.Event('beforeinput', {bubbles:true, cancelable:true});
+		Object.assign(attach, {inputType:'insertText', data:'@'});
+		request.dispatchEvent(attach);
+		assert.ok(attach.defaultPrevented);
+		assert.equal(request.value, 'Fetch ');
+		assert.deepEqual(panel.outgoing.pop(), {type:'attach-repository-file', stepId:panel.snapshot.stepIds[0]});
+		panel.flush();
 		for (const text of ['...', 'The file is ready.', '  I do it my way  ', 'I do it my way\u0301']) {
 			panel.type(text);
 			await ensure(() => panel.snapshot.text === text, 'input below the review threshold');

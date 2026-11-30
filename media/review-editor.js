@@ -785,6 +785,19 @@
 		controls();
 	}
 	editor.addEventListener('input', input);
+	for (const surface of [editor, stagedInput]) {
+		surface.addEventListener('beforeinput', event => {
+			const at = surface.selectionStart;
+			if (!snapshot || pageStep !== 1 || surface.hidden || surface.readOnly || surface.disabled ||
+				event.isComposing || event.inputType !== 'insertText' || event.data !== '@' ||
+				at !== surface.selectionEnd || !/(?:^|\s)#$/u.test(surface.value.slice(0, at))) return;
+			event.preventDefault();
+			surface.setRangeText('', at - 1, at, 'end');
+			if (surface === editor) input();
+			else { saveInput(surface.value); stageInput(); }
+			vscode.postMessage({type:'attach-repository-file', stepId:snapshot.stepIds[0]});
+		});
+	}
 	function sourceInput() {
 		editor.value = source.textContent;
 		input();

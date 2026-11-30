@@ -1,3 +1,4 @@
+import type {ContextGap} from './context-sources';
 import { createHash, randomUUID } from 'node:crypto';
 import { clarificationQuestions } from './clarification';
 import { answerInput, answerText, isRecord, validateAnswer, type AnswerSpec, type AnswerValue, type Field, type FileAnswer } from './question-input';
@@ -7,7 +8,7 @@ export const questionLimit = 7;
 export const recoveryLimit = 3;
 export const returnToInput = 'More detail is needed. Revise an answer or edit the wording to continue.';
 export type Reference = { label: string; excerpt: string };
-export type ApprovedEvidence = { relevance: 'match' | 'none' | 'unknown'; references: readonly Reference[] };
+export type ApprovedEvidence = { relevance: 'match' | 'none' | 'unknown'; references: readonly Reference[]; gaps?: readonly ContextGap[] };
 export type Question = {
 	id: string; prompt: string; control: AnswerSpec; blocking: boolean; quotes: string[];
 	reference?: Reference; recovery?: true; replaces?: { start: number; end: number; choices?: Record<string, string>; inline?: true };
@@ -28,6 +29,15 @@ export type StepThreeServices = {
 	map: (wording: string, signal: AbortSignal, id: string) => Promise<PromptMapping>;
 	context?: (wording: string, signal: AbortSignal) => Promise<ApprovedEvidence>;
 };
+export function contextQuestion({field, prompt, reference, alternatives, choices}: ContextGap): Question {
+	const question = text(prompt ?? `What should “${field}” be?`, [field], 0);
+	question.id = key(['context', field, reference, alternatives]);
+	question.reference = reference;
+	const options = alternatives.length ? alternatives : choices ?? [];
+	if (options.length) question.control = {kind:'choice', other:true,
+		options:options.map((label, i) => ({id:String(i), label}))};
+	return question;
+}
 export const newHistory = (wording: string): ClarificationHistory => ({ schemaVersion: 1, id: randomUUID(), wording, position: 0, path: [], orphaned: [] });
 const noEvidence: ApprovedEvidence = { relevance: 'unknown', references: [] };
 const key = (pieces: unknown[]) => createHash('sha256').update(JSON.stringify(pieces)).digest('hex').slice(0, 24);
@@ -195,7 +205,9 @@ export async function assessStepThree(history: ClarificationHistory, services: S
 		return !resolvedGenericTarget || question.prompt !== 'Which file or component is the target?' ||
 			!question.quotes.length || !question.quotes.every(quote => history.wording.includes(quote));
 	});
+	const contextQuestions = (context.gaps ?? []).map(contextQuestion);
 	const needs = [
+		...contextQuestions,
 		...originalQuestions.filter(question => !applied.has(question.id)).map(question =>
 			question.control.kind === 'file' ? {...question, reference:context.references[0]} : question),
 		...inferred,
