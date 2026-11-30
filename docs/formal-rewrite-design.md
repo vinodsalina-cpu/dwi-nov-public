@@ -9,7 +9,7 @@ After the existing spelling, grammar and punctuation review, run formal rewritin
 This flow runs when `dwiNov.formalRewrite` is set to `ollama`. The bundled engines are described in the comparison below.
 
 1. Segment the reviewed text at sentence boundaries and retain the separators and protected literals.
-2. Send one sentence at a time to local Ollama Qwen (`qwen3.5:0.8b`). Correct grammar, capitalization and punctuation, and split complex or run-on sentences while preserving meaning and voice. Each call sees only its own sentence. Keep the original sentence if its edit changes a protected literal, quantity or optional qualifier.
+2. Send one sentence at a time to local Ollama Qwen (`qwen3.5:0.8b`). Correct grammar, capitalization and punctuation, and split complex or run-on sentences. Use direct, formal wording. Remove greetings, first-person framing and redundant phrasing while preserving who performs or owns an action. Each call sees only its own sentence. Keep the original sentence if its edit changes a protected literal, quantity or optional qualifier.
 3. Join the edits in source order. A separate coherence pass identifies complete sentences whose removal leaves the same meaning and readable prose. The host removes exact repeats and checks model-suggested pairs for matching wording and qualifiers before applying them. This retains distinct conditions, scopes and alternatives.
 4. Check the result against the original, including quantities and protected literals. The author can review the candidate or keep the original. A failed model call keeps the draft available for retry.
 

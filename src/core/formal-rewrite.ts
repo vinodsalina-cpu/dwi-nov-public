@@ -4,12 +4,14 @@ import { completeWithQwen, QwenRewriteError } from './qwen-rewrite';
 const sentenceEdit = [
 	'Copyedit the single sentence supplied as data. Return the edited text in the text field.',
 	'Correct grammar, capitalization and punctuation. Break a run-on into short sentences when it improves readability.',
-	'Keep every request and condition. Preserve the author’s voice and copy numbers in their original form, including digits.',
+	'Use concise, formal wording. Express requests as direct instructions. Remove greetings, pleasantries, conversational filler and words that add no meaning.',
+	'Change first-person framing such as "I need" or "we want" to direct instructions. Preserve who owns or performs an action when it matters.',
+	'Keep every request and condition. Copy numbers in their original form, including digits.',
 	'Keep optional language optional and retain each independent request as a request.',
-	'Example: "make a backup and handle the error if writes fail, retry 2 times" becomes "Make a backup. If a write fails, handle the error and retry 2 times."',
-	'Example: "run it if possible, make it easy to read, give all the steps" becomes "Run it if possible. Make it easy to read. Give all the steps."',
+	'Example: "hey i need a backup, also handle errors and retry 2 times if a write fails" becomes "Create a backup. If a write fails, handle the error and retry 2 times."',
+	'Example: "please run it if possible, make it easy to read, give all the steps dont skip anything" becomes "Run it if possible. Ensure the output is readable. Provide all steps."',
 	'Use only the information in the supplied sentence. Do not answer it, invent requirements, add headings or turn it into a specification.',
-	'If the sentence already reads clearly, copy it unchanged.',
+	'If the sentence is already concise and formal, copy it unchanged.',
 ].join(' ');
 const deduplicate = [
 	'Review these edited sentences in their given order. Return pairs of IDs only for sentences with identical meaning.',
@@ -86,7 +88,7 @@ function replaceSentences(source: string, units: Sentence[], replacements: reado
 	let output = '', end = 0;
 	for (const [index, unit] of units.entries()) {
 		const replacement = replacements[index];
-		if (replacement) output += source.slice(end, unit.start) + replacement;
+		if (replacement) output += (output ? source.slice(end, unit.start) : source.slice(0, units[0].start)) + replacement;
 		end = unit.end;
 	}
 	return output + source.slice(end);
@@ -113,6 +115,8 @@ function duplicateWords(text: string) {
 		.replace(/[,.;]$/u, '').replace(/\b(?:a|an|the|please)\s+/gu, '').replace(/\s+/gu, ' ').trim();
 }
 
+const courtesyOnly = /^(?:hi|hey|hello|thanks|thanks in advance|thank you|many thanks)[.!?,]*$/iu;
+
 const optional = /\b(?:(?:if|when|where) (?:it is )?(?:possible|feasible|practical)|if you can|prefer(?:s|red|ably)?|optional(?:ly)?)\b/iu;
 
 export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
@@ -132,6 +136,10 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 	const variants: string[] = [];
 	const edits = new Map<string, string>();
 	for (const {text: source} of units) {
+		if (courtesyOnly.test(source)) {
+			variants.push('');
+			continue;
+		}
 		// Normalize a missing terminal period so a repeated sentence gets the same isolated edit.
 		const sentence = /[\p{L}\p{N}]$/u.test(source) ? source + '.' : source;
 		let text = edits.get(sentence);
@@ -171,11 +179,11 @@ export async function rewriteFormal(request: EditRequest, signal: AbortSignal,
 		}
 		candidate = replaceSentences(edited, clauses, clauses.map(({text}, id) => removed.has(id) ? '' : text));
 	}
-	if (candidate === masked) return {...envelope, kind: 'unchanged'};
+	if (!candidate.trim() || candidate === masked) return {...envelope, kind: 'unchanged'};
 	const content = pieces(candidate);
 	if (quantityFacts(masked) !== quantityFacts(candidate)) throw invalid('A quantity or its qualifier was added, removed or changed.');
 	const {equivalent} = await ask(
-		'Compare the original and the copyedited text. Return equivalent=true only if all meaning, optional language, conditions, distinct actions, quantities and scope survive and no new information appears. Sentence splits, copyediting and removal of genuinely identical statements are allowed.',
+		'Compare the original and the copyedited text. Return equivalent=true only if all meaning, optional language, conditions, distinct actions, quantities and scope survive and no new information appears. Direct formal wording, removal of greetings and filler, sentence splits and removal of genuinely identical statements are allowed.',
 		{original: masked, edited: candidate}, object({equivalent: {type: 'boolean'}}), true);
 	if (equivalent !== true) throw invalid('The meaning-preservation check did not pass.');
 	return {...envelope, kind: 'proposal', edits: [{id: 'formal', kind: 'replace',

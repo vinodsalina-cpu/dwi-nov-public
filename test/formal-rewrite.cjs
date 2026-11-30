@@ -36,6 +36,17 @@ test('copyedits each sentence in isolation before deduplicating the edited prose
 	assert.equal(replies.length,0);
 });
 
+test('removes standalone courtesies and asks for direct wording with the original constraints', async () => {
+	const source = request('Hello!\nI need the report today if possible. Thank you.');
+	const calls = [];
+	const result = await rewriteFormal(source, signal, scripted([
+		{text:'Provide the report today if possible.'}, {equivalent:true},
+	], calls));
+	assert.deepEqual(calls[0].input, {sentence:'I need the report today if possible.'});
+	assert.match(calls[0].system, /direct instructions/);
+	assert.equal(applyEditResult(source,result).value.text, 'Provide the report today if possible.');
+});
+
 test('reuses isolated copyediting for repeated sentences with missing punctuation', async () => {
 	const source = request('write the report\nwrite the report.');
 	const calls = [];
